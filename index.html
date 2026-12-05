@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alea — Tirage de dés</title>
+<style>
+  :root {
+    --fond: #0f1220;
+    --panneau: #181c2e;
+    --bord: #2a3050;
+    --texte: #e8eaf3;
+    --doux: #9aa1bd;
+    --accent: #5b8cff;
+    --or: #e0b54a;
+    --rouge: #ff2a3a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: radial-gradient(1200px 600px at 20% -10%, #1d2550 0%, var(--fond) 60%);
+    color: var(--texte);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+  }
+  header { padding: 18px 24px 4px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 2rem; letter-spacing: .04em; color: var(--or); }
+  header p { margin: 0; color: var(--doux); }
+  main {
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 18px;
+    padding: 14px 24px 30px;
+    align-items: start;
+  }
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; padding: 10px; }
+  }
+  .panneau {
+    background: var(--panneau);
+    border: 1px solid var(--bord);
+    border-radius: 14px;
+    padding: 16px;
+  }
+  .panneau h2 { margin: 0 0 10px; font-size: 1.05rem; color: var(--doux); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  .champ { margin-bottom: 14px; }
+  .champ label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .champ small { color: var(--doux); font-weight: 400; }
+  input[type=number] {
+    width: 100%;
+    padding: 9px 10px;
+    font-size: 1.1rem;
+    background: #0d1020;
+    color: var(--texte);
+    border: 1px solid var(--bord);
+    border-radius: 8px;
+  }
+  input[type=number]:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .raccourcis { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .raccourcis button {
+    background: #222845; color: var(--texte); border: 1px solid var(--bord);
+    border-radius: 6px; padding: 3px 8px; font-size: .85rem; cursor: pointer;
+  }
+  .raccourcis button:hover { background: #2d3560; }
+  #tambour { display: block; margin: 4px auto 0; max-width: 100%; }
+  #statut { text-align: center; color: var(--doux); min-height: 1.4em; margin: 4px 0 10px; font-variant-numeric: tabular-nums; }
+  #btnTirer {
+    width: 100%; padding: 14px; font-size: 1.25rem; font-weight: 700; letter-spacing: .05em;
+    background: linear-gradient(180deg, #f2c75c, #c8962c); color: #2a1d00;
+    border: none; border-radius: 10px; cursor: pointer; box-shadow: 0 4px 0 #8a6416;
+  }
+  #btnTirer:active { transform: translateY(2px); box-shadow: 0 2px 0 #8a6416; }
+  #btnTirer:disabled { filter: grayscale(.7) brightness(.7); cursor: wait; }
+  .case { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--doux); }
+  .resultats { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; }
+  .stat { background: #0d1020; border: 1px solid var(--bord); border-radius: 10px; padding: 8px 12px; min-width: 110px; }
+  .stat b { display: block; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: .8rem; color: var(--doux); }
+  .recherche { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .recherche input { width: 110px; }
+  .recherche button {
+    padding: 9px 14px; border-radius: 8px; border: 1px solid var(--bord); cursor: pointer;
+    background: var(--rouge); color: #fff; font-weight: 700;
+  }
+  .recherche button.secondaire { background: #222845; font-weight: 500; }
+  #reponse { margin-top: 10px; font-size: 1.05rem; min-height: 1.4em; }
+  #reponse .grand { color: #ff6b75; font-size: 1.4rem; font-weight: 800; }
+  #zoneGrille {
+    max-height: 62vh; overflow: auto; position: relative;
+    background: #0b0e1a; border: 1px solid var(--bord); border-radius: 10px; padding: 6px;
+  }
+  #grille { display: block; margin: 0 auto; cursor: pointer; }
+  #vide { color: var(--doux); text-align: center; padding: 40px 10px; }
+  #histo { display: block; width: 100%; cursor: pointer; }
+  #bulle {
+    position: fixed; pointer-events: none; z-index: 20; display: none;
+    background: #000c; color: #fff; padding: 4px 8px; border-radius: 6px; font-size: .85rem;
+  }
+  #vol { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+  .aide { color: var(--doux); font-size: .85rem; margin: 6px 0 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎲 Alea</h1>
+  <p>Tirage aléatoire de dés — jusqu'à 10 000 dés</p>
+</header>
+
+<main>
+  <section class="panneau">
+    <h2>Réglages</h2>
+    <div class="champ">
+      <label for="nbDes">Nombre de dés <small>(1 à 10 000)</small></label>
+      <input type="number" id="nbDes" min="1" max="10000" step="1" value="100">
+      <div class="raccourcis" data-cible="nbDes">
+        <button data-v="1">1</button><button data-v="2">2</button><button data-v="10">10</button>
+        <button data-v="100">100</button><button data-v="1000">1 000</button><button data-v="10000">10 000</button>
+      </div>
+    </div>
+    <div class="champ">
+      <label for="nbFaces">Nombre de faces <small>(numérotées de 1 à n, 2 à 1 000)</small></label>
+      <input type="number" id="nbFaces" min="2" max="1000" step="1" value="6">
+      <div class="raccourcis" data-cible="nbFaces">
+        <button data-v="2">2</button><button data-v="4">4</button><button data-v="6">6</button>
+        <button data-v="8">8</button><button data-v="10">10</button><button data-v="12">12</button>
+        <button data-v="20">20</button><button data-v="100">100</button>
+      </div>
+    </div>
+
+    <canvas id="tambour" width="300" height="330"></canvas>
+    <div id="statut">Prêt</div>
+    <button id="btnTirer">TIRER !</button>
+    <label class="case"><input type="checkbox" id="sansAnim"> Tirage instantané (sans animation)</label>
+  </section>
+
+  <section class="resultats">
+    <div class="panneau">
+      <h2>Combien de fois est sorti…</h2>
+      <div class="recherche">
+        <span>le nombre</span>
+        <input type="number" id="nbCherche" min="1" value="6">
+        <button id="btnChercher">Allumer en rouge</button>
+        <button id="btnEffacer" class="secondaire">Effacer</button>
+      </div>
+      <div id="reponse"></div>
+      <p class="aide">Astuce : clique sur un dé ou sur une barre du diagramme pour allumer tous les dés de cette valeur.</p>
+    </div>
+
+    <div class="panneau">
+      <h2>Les dés tirés</h2>
+      <div class="stats" id="stats"></div>
+      <div id="zoneGrille" style="margin-top:12px">
+        <div id="vide">Lance un tirage pour voir les dés sortir de la boule.</div>
+        <canvas id="grille" width="0" height="0"></canvas>
+      </div>
+    </div>
+
+    <div class="panneau">
+      <h2>Répartition des résultats</h2>
+      <canvas id="histo" height="220"></canvas>
+      <p class="aide">La ligne pointillée jaune indique l'effectif théorique (nombre de dés ÷ nombre de faces).</p>
+    </div>
+  </section>
+</main>
+
+<canvas id="vol"></canvas>
+<div id="bulle"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const MAX_DES = 10000, MAX_FACES = 1000;
+  const $ = id => document.getElementById(id);
+  const ratio = () => Math.min(window.devicePixelRatio || 1, 2);
+  const fr = n => n.toLocaleString("fr-FR");
+
+  // ---------- Hasard (crypto, sans biais) ----------
+  function tirerValeurs(n, faces) {
+    const out = new Uint16Array(n);
+    const buf = new Uint32Array(n);
+    crypto.getRandomValues(buf);
+    const limite = Math.floor(0x100000000 / faces) * faces;
+    const un = new Uint32Array(1);
+    for (let i = 0; i < n; i++) {
+      let x = buf[i];
+      while (x >= limite) { crypto.getRandomValues(un); x = un[0]; }
+      out[i] = (x % faces) + 1;
+    }
+    return out;
+  }
+
+  // ---------- État ----------
+  let N = 100, F = 6;
+  let valeurs = null;           // résultats du tirage (Uint16Array)
+  let fTirage = 6;              // nombre de faces du tirage affiché
+  let revele = new Uint8Array(0);
+  let surbrillance = null;      // valeur allumée en rouge
+  let anim = null;
+
+  // Polyfill roundRect
+  if (!CanvasRenderingContext2D.prototype.roundRect) {
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+      r = Math.min(r, w / 2, h / 2);
+      this.moveTo(x + r, y);
+      this.arcTo(x + w, y, x + w, y + h, r);
+      this.arcTo(x + w, y + h, x, y + h, r);
+      this.arcTo(x, y + h, x, y, r);
+      this.arcTo(x, y, x + w, y, r);
+      this.closePath();
+    };
+  }
+
+  // ---------- Dessin d'un dé ----------
+  function dessinerDe(ctx, x, y, s, valeur, mode, rot) {
+    const g = Math.max(1, s * 0.08);
+    const w = s - 2 * g;
+    const rr = Math.max(1.5, w * 0.2);
+    ctx.save();
+    ctx.translate(x + s / 2, y + s / 2);
+    if (rot) ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -w / 2, w, w, rr);
+    if (mode === "rouge") {
+      const grad = ctx.createRadialGradient(0, 0, w * 0.05, 0, 0, w * 0.75);
+      grad.addColorStop(0, "#ffb3b3");
+      grad.addColorStop(0.45, "#ff2a3a");
+      grad.addColorStop(1, "#a0000e");
+      ctx.fillStyle = grad;
+    } else if (mode === "terne") {
+      ctx.fillStyle = "#30364a";
+    } else {
+      ctx.fillStyle = "#f5f1e6";
+    }
+    ctx.fill();
+    if (w >= 9) {
+      ctx.lineWidth = mode === "rouge" ? Math.max(1, w * 0.06) : 1;
+      ctx.strokeStyle = mode === "rouge" ? "#ffe0e0" : "rgba(0,0,0,.35)";
+      ctx.stroke();
+    }
+    if (w >= 11 && valeur != null) {
+      const txt = String(valeur);
+      const fs = Math.min(w * 0.62, (w * 1.55) / txt.length);
+      if (fs >= 6) {
+        ctx.fillStyle = mode === "rouge" ? "#fff" : mode === "terne" ? "#7d849c" : "#1b2030";
+        ctx.font = `700 ${fs}px system-ui, sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(txt, 0, fs * 0.05);
+      }
+    }
+    ctx.restore();
+  }
+
+  // ---------- Tambour (la boule) ----------
+  const T = {
+    cv: $("tambour"), W: 300, H: 330, cx: 150, cy: 138, R: 116,
+    theta: 0, omega: 0, des: [], taille: 14, dernier: 0
+  };
+  T.ctx = T.cv.getContext("2d");
+  (function initTambour() {
+    const r = ratio();
+    T.cv.width = T.W * r; T.cv.height = T.H * r;
+    T.cv.style.width = T.W + "px"; T.cv.style.height = T.H + "px";
+    T.ctx.setTransform(r, 0, 0, r, 0, 0);
+  })();
+  T.sortie = { x: T.cx, y: T.cy + T.R + 36 };
+
+  function preparerTambour() {
+    const V = Math.min(N, 140);
+    const s = V <= 8 ? 24 : V <= 30 ? 19 : V <= 70 ? 15 : 12;
+    T.taille = s;
+    const Ri = T.R - 9;
+    const des = [];
+    let y = T.cy + Ri - s * 0.62, ligne = 0;
+    while (des.length < V && y > T.cy - Ri + s) {
+      const dy = y - T.cy;
+      const demi = Math.sqrt(Math.max(0, Ri * Ri - dy * dy)) - s * 0.62;
+      const pas = s * 1.04;
+      const n = Math.max(1, Math.floor((2 * demi) / pas) + 1);
+      const x0 = T.cx - ((n - 1) * pas) / 2;
+      for (let k = 0; k < n && des.length < V; k++) {
+        const rr = Math.sqrt(Math.random()) * (Ri - s * 0.8);
+        des.push({
+          xr: x0 + k * pas + (Math.random() - 0.5) * 2.5,
+          yr: y + (Math.random() - 0.5) * 2,
+          rotR: (Math.random() - 0.5) * 0.5,
+          a: Math.random() * Math.PI * 2,
+          r: rr,
+          k: 0.75 + Math.random() * 0.55,
+          f: 0.004 + Math.random() * 0.006,
+          p: Math.random() * 6.28,
+          vrot: (Math.random() - 0.5) * 0.02,
+          label: 1 + Math.floor(Math.random() * F)
+        });
+      }
+      y -= s * 0.93; ligne++;
+    }
+    T.des = des;
+    T.visibles = des.length;
+  }
+
+  function dessinerTambour(now) {
+    const ctx = T.ctx, { cx, cy, R } = T;
+    const dt = Math.min(50, now - (T.dernier || now)) / 1000;
+    T.dernier = now;
+
+    // vitesse de rotation visée
+    let cible = 0, phase = "repos", tPhase = 0;
+    if (anim) {
+      const t = now - anim.t0;
+      if (t < anim.melange) { phase = "melange"; tPhase = t; cible = 9; }
+      else { phase = "sortie"; cible = 5; }
+    }
+    T.omega += (cible - T.omega) * Math.min(1, dt * (cible > T.omega ? 3 : 1.5));
+    T.theta += T.omega * dt;
+
+    ctx.clearRect(0, 0, T.W, T.H);
+
+    // pied
+    ctx.fillStyle = "#3a2f1a";
+    ctx.beginPath();
+    ctx.moveTo(cx - 70, T.H - 6); ctx.lineTo(cx + 70, T.H - 6);
+    ctx.lineTo(cx + 54, T.H - 22); ctx.lineTo(cx - 54, T.H - 22); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#8a6a2a"; ctx.lineWidth = 7; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - 60, T.H - 20); ctx.lineTo(cx - 28, cy + 20);
+    ctx.moveTo(cx + 60, T.H - 20); ctx.lineTo(cx + 28, cy + 20);
+    ctx.stroke();
+
+    // goulotte de sortie
+    const gx = cx - 16, gy = cy + R - 8, gh = 44;
+    const gg = ctx.createLinearGradient(gx, 0, gx + 32, 0);
+    gg.addColorStop(0, "#5a4a26"); gg.addColorStop(0.5, "#c9a24a"); gg.addColorStop(1, "#5a4a26");
+    ctx.fillStyle = gg;
+    ctx.fillRect(gx, gy, 32, gh);
+    ctx.fillStyle = "#120f08";
+    ctx.fillRect(gx + 5, gy + gh - 6, 22, 6);
+
+    // fond de la boule
+    const fond = ctx.createRadialGradient(cx - 30, cy - 40, 10, cx, cy, R);
+    fond.addColorStop(0, "rgba(120,150,255,0.22)");
+    fond.addColorStop(1, "rgba(30,40,90,0.55)");
+    ctx.fillStyle = fond;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();
+
+    // dés à l'intérieur
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, R - 3, 0, Math.PI * 2); ctx.clip();
+    let melange = 0;
+    if (phase === "melange") melange = Math.min(1, tPhase / 450);
+    else if (phase === "sortie") melange = 1;
+    let visibles = T.des.length;
+    if (anim && phase === "sortie") {
+      visibles = Math.ceil(T.des.length * (1 - anim.sortis / anim.N));
+    } else if (!anim && valeurs && T.vide) {
+      visibles = 0;
+    }
+    const s = T.taille;
+    const changerLabel = melange > 0 && Math.random() < 0.5;
+    for (let i = 0; i < visibles; i++) {
+      const d = T.des[i];
+      let x = d.xr, y = d.yr, rot = d.rotR;
+      if (melange > 0) {
+        const ang = d.a + T.theta * d.k;
+        const rr = d.r * (0.7 + 0.3 * Math.sin(now * d.f + d.p));
+        const xm = cx + Math.cos(ang) * rr, ym = cy + Math.sin(ang) * rr;
+        const e = melange * melange * (3 - 2 * melange);
+        x = d.xr + (xm - d.xr) * e;
+        y = d.yr + (ym - d.yr) * e;
+        rot = d.rotR + T.theta * d.k * 1.7 + d.p;
+        if (changerLabel && Math.random() < 0.15) d.label = 1 + Math.floor(Math.random() * F);
+      }
+      dessinerDe(ctx, x - s / 2, y - s / 2, s, d.label, "normal", rot);
+    }
+    ctx.restore();
+
+    // cage qui tourne
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(T.theta);
+    ctx.strokeStyle = "rgba(210,225,255,0.35)";
+    ctx.lineWidth = 1.5;
+    for (let k = 0; k < 8; k++) {
+      ctx.beginPath(); ctx.moveTo(0, 0);
+      const a = (k * Math.PI) / 4;
+      ctx.lineTo(Math.cos(a) * (R - 2), Math.sin(a) * (R - 2)); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, R * 0.55, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = "#c9a24a";
+    ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    // reflet
+    ctx.strokeStyle = "rgba(255,255,255,0.35)";
+    ctx.lineWidth = 5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(cx, cy, R - 14, Math.PI * 1.1, Math.PI * 1.4); ctx.stroke();
+
+    // cerclage
+    ctx.strokeStyle = "#c9a24a"; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+
+    // manivelle
+    const am = T.theta * 0.6;
+    const mx = cx + Math.cos(am) * (R + 14), my = cy + Math.sin(am) * (R + 14);
+    ctx.strokeStyle = "#8a6a2a"; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(cx + Math.cos(am) * R, cy + Math.sin(am) * R); ctx.lineTo(mx, my); ctx.stroke();
+    ctx.fillStyle = "#e05050";
+    ctx.beginPath(); ctx.arc(mx, my, 6, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // ---------- Grille des résultats ----------
+  const G = { cv: $("grille"), s: 40, cols: 1, rows: 1 };
+  G.ctx = G.cv.getContext("2d");
+  const zone = $("zoneGrille");
+
+  function preparerGrille() {
+    if (!valeurs) return;
+    const n = valeurs.length;
+    const W = zone.clientWidth - 14;
+    let s = Math.floor(Math.sqrt((W * 400) / n));
+    s = Math.max(8, Math.min(54, s));
+    const cols = Math.max(1, Math.min(n, Math.floor(W / s)));
+    const rows = Math.ceil(n / cols);
+    G.s = s; G.cols = cols; G.rows = rows;
+    const r = ratio();
+    G.cv.width = Math.round(cols * s * r);
+    G.cv.height = Math.round(rows * s * r);
+    G.cv.style.width = cols * s + "px";
+    G.cv.style.height = rows * s + "px";
+    G.ctx.setTransform(r, 0, 0, r, 0, 0);
+  }
+
+  function modeDe(i) {
+    if (surbrillance === null) return "normal";
+    return valeurs[i] === surbrillance ? "rouge" : "terne";
+  }
+
+  function dessinerCase(i) {
+    const s = G.s, x = (i % G.cols) * s, y = Math.floor(i / G.cols) * s;
+    const ctx = G.ctx;
+    ctx.clearRect(x, y, s, s);
+    if (revele[i]) {
+      dessinerDe(ctx, x, y, s, valeurs[i], modeDe(i), 0);
+    } else {
+      const g = Math.max(1, s * 0.08);
+      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      ctx.beginPath(); ctx.roundRect(x + g, y + g, s - 2 * g, s - 2 * g, Math.max(1.5, s * 0.15)); ctx.fill();
+    }
+  }
+
+  function dessinerGrille() {
+    if (!valeurs) return;
+    G.ctx.clearRect(0, 0, G.cols * G.s, G.rows * G.s);
+    for (let i = 0; i < valeurs.length; i++) dessinerCase(i);
+  }
+
+  // ---------- Statistiques ----------
+  let comptes = null;
+  function calculerComptes() {
+    comptes = new Uint32Array(fTirage + 1);
+    for (let i = 0; i < valeurs.length; i++) comptes[valeurs[i]]++;
+  }
+
+  function afficherStats() {
+    const el = $("stats");
+    if (!valeurs) { el.innerHTML = ""; return; }
+    let somme = 0, mini = Infinity, maxi = -Infinity;
+    for (const v of valeurs) { somme += v; if (v < mini) mini = v; if (v > maxi) maxi = v; }
+    let modeV = 1;
+    for (let v = 1; v <= fTirage; v++) if (comptes[v] > comptes[modeV]) modeV = v;
+    const moy = somme / valeurs.length;
+    const theo = (fTirage + 1) / 2;
+    const fmt = x => x.toLocaleString("fr-FR", { maximumFractionDigits: 3 });
+    el.innerHTML = `
+      <div class="stat"><b>${fr(valeurs.length)}</b><span>dés à ${fTirage} faces</span></div>
+      <div class="stat"><b>${fr(somme)}</b><span>somme</span></div>
+      <div class="stat"><b>${fmt(moy)}</b><span>moyenne (théorique ${fmt(theo)})</span></div>
+      <div class="stat"><b>${mini} → ${maxi}</b><span>plus petit → plus grand</span></div>
+      <div class="stat"><b>${modeV}</b><span>valeur la plus fréquente (${fr(comptes[modeV])} fois)</span></div>`;
+  }
+
+  function afficherReponse() {
+    const el = $("reponse");
+    if (surbrillance === null) { el.innerHTML = ""; return; }
+    if (!valeurs) { el.textContent = "Lance d'abord un tirage."; return; }
+    if (anim) { el.innerHTML = `Les dés <b>${surbrillance}</b> s'allument en rouge à leur sortie…`; return; }
+    const c = comptes[surbrillance] || 0;
+    const n = valeurs.length;
+    const pc = ((100 * c) / n).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+    const th = (100 / fTirage).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+    el.innerHTML = `Le nombre <b>${surbrillance}</b> est sorti <span class="grand">${fr(c)}</span> fois sur ${fr(n)} dé${n > 1 ? "s" : ""}
+      — fréquence ${pc} % (théorique : ${th} %).`;
+  }
+
+  // ---------- Diagramme ----------
+  const H = { cv: $("histo"), haut: 220, m: { g: 46, d: 12, h: 14, b: 28 } };
+  H.ctx = H.cv.getContext("2d");
+
+  function dessinerHisto() {
+    const r = ratio();
+    const W = H.cv.clientWidth || 600;
+    H.cv.width = W * r; H.cv.height = H.haut * r;
+    H.cv.style.height = H.haut + "px";
+    const ctx = H.ctx;
+    ctx.setTransform(r, 0, 0, r, 0, 0);
+    ctx.clearRect(0, 0, W, H.haut);
+    const { g, d, h, b } = H.m;
+    const pw = W - g - d, ph = H.haut - h - b;
+    ctx.font = "12px system-ui, sans-serif";
+    if (!valeurs || anim) {
+      ctx.fillStyle = "#9aa1bd"; ctx.textAlign = "center";
+      ctx.fillText(anim ? "Tirage en cours…" : "Aucun tirage pour l'instant.", W / 2, H.haut / 2);
+      return;
+    }
+    const n = valeurs.length, f = fTirage;
+    const theo = n / f;
+    let maxC = theo;
+    for (let v = 1; v <= f; v++) if (comptes[v] > maxC) maxC = comptes[v];
+    maxC = Math.max(1, maxC * 1.08);
+    // axes et graduations
+    ctx.strokeStyle = "#2a3050"; ctx.fillStyle = "#9aa1bd"; ctx.lineWidth = 1;
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    for (let k = 0; k <= 4; k++) {
+      const val = (maxC * k) / 4;
+      const y = h + ph - (val / maxC) * ph;
+      ctx.beginPath(); ctx.moveTo(g, y + 0.5); ctx.lineTo(g + pw, y + 0.5); ctx.stroke();
+      ctx.fillText(fr(Math.round(val)), g - 6, y);
+    }
+    // barres
+    const bw = pw / f;
+    const ecart = bw > 5 ? bw * 0.18 : 0;
+    for (let v = 1; v <= f; v++) {
+      const c = comptes[v];
+      const bh = (c / maxC) * ph;
+      const x = g + (v - 1) * bw;
+      ctx.fillStyle = v === surbrillance ? "#ff2a3a" : "#5b8cff";
+      ctx.fillRect(x + ecart / 2, h + ph - bh, Math.max(0.6, bw - ecart), bh);
+    }
+    // ligne théorique
+    const yt = h + ph - (theo / maxC) * ph;
+    ctx.strokeStyle = "#f2c75c"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(g, yt); ctx.lineTo(g + pw, yt); ctx.stroke();
+    ctx.setLineDash([]);
+    // étiquettes des faces
+    ctx.fillStyle = "#9aa1bd"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+    const pas = Math.max(1, Math.ceil(f / Math.max(1, Math.floor(pw / 32))));
+    let derniere = -Infinity;
+    for (let v = 1; v <= f; v++) {
+      if ((v - 1) % pas === 0 || (v === f && v - derniere >= pas * 0.6)) {
+        ctx.fillText(String(v), g + (v - 0.5) * bw, h + ph + 6);
+        derniere = v;
+      }
+    }
+  }
+
+  H.cv.addEventListener("click", e => {
+    if (!valeurs) return;
+    const rect = H.cv.getBoundingClientRect();
+    const x = e.clientX - rect.left - H.m.g;
+    const pw = rect.width - H.m.g - H.m.d;
+    if (x < 0 || x > pw) return;
+    const v = Math.floor((x / pw) * fTirage) + 1;
+    allumer(Math.min(fTirage, Math.max(1, v)));
+  });
+
+  // ---------- Surbrillance ----------
+  function allumer(v) {
+    surbrillance = v;
+    $("nbCherche").value = v;
+    dessinerGrille();
+    dessinerHisto();
+    afficherReponse();
+  }
+  function eteindre() {
+    surbrillance = null;
+    dessinerGrille();
+    dessinerHisto();
+    afficherReponse();
+  }
+
+  $("btnChercher").addEventListener("click", () => {
+    const fMax = valeurs ? fTirage : F;
+    const v = Math.round(Number($("nbCherche").value));
+    if (!Number.isFinite(v) || v < 1 || v > fMax) {
+      $("reponse").textContent = `Choisis un nombre entre 1 et ${fMax}.`;
+      return;
+    }
+    if (!valeurs) { surbrillance = v; afficherReponse(); return; }
+    allumer(v);
+  });
+  $("nbCherche").addEventListener("keydown", e => { if (e.key === "Enter") $("btnChercher").click(); });
+  $("btnEffacer").addEventListener("click", eteindre);
+
+  // ---------- Bulle + clic sur la grille ----------
+  const bulle = $("bulle");
+  function indexSous(e) {
+    const rect = G.cv.getBoundingClientRect();
+    const col = Math.floor((e.clientX - rect.left) / G.s);
+    const lig = Math.floor((e.clientY - rect.top) / G.s);
+    if (col < 0 || col >= G.cols || lig < 0) return -1;
+    const i = lig * G.cols + col;
+    return valeurs && i < valeurs.length && revele[i] ? i : -1;
+  }
+  G.cv.addEventListener("mousemove", e => {
+    const i = indexSous(e);
+    if (i < 0) { bulle.style.display = "none"; return; }
+    bulle.textContent = `Dé n° ${fr(i + 1)} : ${valeurs[i]}`;
+    bulle.style.display = "block";
+    bulle.style.left = e.clientX + 12 + "px";
+    bulle.style.top = e.clientY + 12 + "px";
+  });
+  G.cv.addEventListener("mouseleave", () => { bulle.style.display = "none"; });
+  G.cv.addEventListener("click", e => {
+    const i = indexSous(e);
+    if (i < 0) return;
+    if (surbrillance === valeurs[i]) eteindre(); else allumer(valeurs[i]);
+  });
+
+  // ---------- Vol des dés (calque plein écran) ----------
+  const V = { cv: $("vol") };
+  V.ctx = V.cv.getContext("2d");
+  function tailleVol() {
+    const r = ratio();
+    V.cv.width = innerWidth * r; V.cv.height = innerHeight * r;
+    V.cv.style.width = innerWidth + "px"; V.cv.style.height = innerHeight + "px";
+    V.ctx.setTransform(r, 0, 0, r, 0, 0);
+  }
+  tailleVol();
+
+  // ---------- Tirage ----------
+  function lireReglages() {
+    let n = Math.round(Number($("nbDes").value));
+    let f = Math.round(Number($("nbFaces").value));
+    if (!Number.isFinite(n) || n < 1) n = 1;
+    if (!Number.isFinite(f) || f < 2) f = 2;
+    n = Math.min(MAX_DES, n); f = Math.min(MAX_FACES, f);
+    $("nbDes").value = n; $("nbFaces").value = f;
+    $("nbCherche").max = f;
+    const change = n !== N || f !== F;
+    N = n; F = f;
+    return change;
+  }
+
+  function verrouiller(oui) {
+    $("btnTirer").disabled = oui;
+    $("nbDes").disabled = oui; $("nbFaces").disabled = oui;
+    document.querySelectorAll(".raccourcis button").forEach(b => (b.disabled = oui));
+  }
+
+  function tirer() {
+    if (anim) return;
+    lireReglages();
+    preparerTambour();
+    T.vide = false;
+    valeurs = tirerValeurs(N, F);
+    fTirage = F;
+    calculerComptes();
+    if (surbrillance !== null && surbrillance > F) surbrillance = null;
+    revele = new Uint8Array(N);
+    $("vide").style.display = "none";
+    preparerGrille();
+
+    if ($("sansAnim").checked) {
+      revele.fill(1);
+      T.vide = true;
+      dessinerGrille(); afficherStats(); dessinerHisto(); afficherReponse();
+      $("statut").textContent = `${fr(N)} dé${N > 1 ? "s" : ""} tiré${N > 1 ? "s" : ""}`;
+      return;
+    }
+
+    const D = Math.max(1, Math.min(3500, 190 * Math.sqrt(N)));
+    const vol = 520;
+    const pasVol = Math.max(1, Math.ceil((N * vol) / D / 450));
+    anim = { t0: performance.now(), melange: 1500, D, vol, pasVol, N, sortis: 0, poses: 0 };
+    dessinerGrille();
+    $("stats").innerHTML = "";
+    dessinerHisto();
+    verrouiller(true);
+    afficherReponse();
+    $("statut").textContent = "La boule tourne…";
+    zone.scrollTop = 0;
+  }
+
+  function terminer() {
+    anim = null;
+    T.vide = true;
+    V.ctx.clearRect(0, 0, innerWidth, innerHeight);
+    verrouiller(false);
+    afficherStats(); dessinerHisto(); afficherReponse();
+    $("statut").textContent = `${fr(N)} dé${N > 1 ? "s" : ""} sorti${N > 1 ? "s" : ""} !`;
+  }
+
+  const lisse = p => p * p * (3 - 2 * p);
+
+  function majAnimation(now) {
+    const t = now - anim.t0;
+    const ctx = V.ctx;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    if (t < anim.melange) return;
+    const te = t - anim.melange;
+    const { N: n, D, vol, pasVol } = anim;
+    const dt = D / n;   // écart entre deux sorties
+
+    anim.sortis = Math.min(n, Math.floor(te / dt) + 1);
+    const poses = te < vol ? 0 : Math.min(n, Math.floor((te - vol) / dt) + 1);
+    for (let i = anim.poses; i < poses; i++) { revele[i] = 1; dessinerCase(i); }
+    anim.poses = poses;
+    $("statut").textContent = `Sortie des dés : ${fr(anim.sortis)} / ${fr(n)}`;
+
+    // dés en vol
+    const rT = T.cv.getBoundingClientRect();
+    const ox = rT.left + (T.sortie.x * rT.width) / T.W;
+    const oy = rT.top + (T.sortie.y * rT.height) / T.H;
+    const rG = G.cv.getBoundingClientRect();
+    const rZ = zone.getBoundingClientRect();
+    const s = G.s;
+    const premier = Math.max(poses, 0), dernier = anim.sortis - 1;
+    const nbVol = Math.ceil((dernier - premier + 1) / pasVol);
+    const avecTexte = nbVol < 350;
+    for (let i = premier; i <= dernier; i++) {
+      if (i % pasVol !== 0) continue;
+      const p = Math.min(1, Math.max(0, (te - i * dt) / vol));
+      let tx = rG.left + (i % G.cols) * s + s / 2;
+      let ty = rG.top + Math.floor(i / G.cols) * s + s / 2;
+      let alpha = 1;
+      if (ty > rZ.bottom - s / 2) { ty = rZ.bottom - s / 2; alpha = 1 - p; }
+      else if (ty < rZ.top + s / 2) { ty = rZ.top + s / 2; alpha = 1 - p; }
+      const e = lisse(p);
+      const qx = (ox + tx) / 2, qy = Math.min(oy, ty) - 90 - (i % 7) * 8;
+      const u = 1 - e;
+      const x = u * u * ox + 2 * u * e * qx + e * e * tx;
+      const y = u * u * oy + 2 * u * e * qy + e * e * ty;
+      const taille = T.taille + (s - T.taille) * e;
+      ctx.globalAlpha = Math.max(0, alpha);
+      dessinerDe(ctx, x - taille / 2, y - taille / 2, taille, avecTexte ? valeurs[i] : null,
+        modeDe(i), (1 - e) * 6.28 * (i % 2 ? 1 : -1));
+    }
+    ctx.globalAlpha = 1;
+
+    if (poses >= n) terminer();
+  }
+
+  function boucle(now) {
+    dessinerTambour(now);
+    if (anim) majAnimation(now);
+    requestAnimationFrame(boucle);
+  }
+
+  // ---------- Événements ----------
+  $("btnTirer").addEventListener("click", tirer);
+  document.querySelectorAll(".raccourcis").forEach(div => {
+    div.addEventListener("click", e => {
+      const b = e.target.closest("button");
+      if (!b || anim) return;
+      $(div.dataset.cible).value = b.dataset.v;
+      if (lireReglages()) { T.vide = false; preparerTambour(); }
+    });
+  });
+  ["nbDes", "nbFaces"].forEach(id => {
+    $(id).addEventListener("change", () => { if (!anim && lireReglages()) { T.vide = false; preparerTambour(); } });
+    $(id).addEventListener("keydown", e => { if (e.key === "Enter") tirer(); });
+  });
+
+  let attente = null;
+  addEventListener("resize", () => {
+    tailleVol();
+    clearTimeout(attente);
+    attente = setTimeout(() => {
+      if (valeurs) { preparerGrille(); dessinerGrille(); }
+      dessinerHisto();
+    }, 120);
+  });
+
+  // ---------- Démarrage ----------
+  lireReglages();
+  preparerTambour();
+  dessinerHisto();
+  requestAnimationFrame(boucle);
+})();
+</script>
+</body>
+</html>
