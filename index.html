@@ -88,9 +88,10 @@
   #reponse .grand { color: #ff6b75; font-size: 1.4rem; font-weight: 800; }
   #zoneGrille {
     max-height: 62vh; overflow: auto; position: relative;
-    background: #0b0e1a; border: 1px solid var(--bord); border-radius: 10px; padding: 6px;
+    background: #0b0e1a; border: 1px solid var(--bord); border-radius: 10px; padding: 0 6px;
   }
-  #grille { display: block; margin: 0 auto; cursor: pointer; }
+  #espaceur { position: relative; margin: 0 auto; }
+  #grille { display: block; position: absolute; left: 0; top: 0; cursor: pointer; }
   #vide { color: var(--doux); text-align: center; padding: 40px 10px; }
   #histo { display: block; width: 100%; cursor: pointer; }
   #bulle {
@@ -104,27 +105,27 @@
 <body>
 <header>
   <h1>🎲 Alea</h1>
-  <p>Tirage aléatoire de dés — jusqu'à 10 000 dés</p>
+  <p>Tirage aléatoire de dés</p>
 </header>
 
 <main>
   <section class="panneau">
     <h2>Réglages</h2>
     <div class="champ">
-      <label for="nbDes">Nombre de dés <small>(1 à 10 000)</small></label>
-      <input type="number" id="nbDes" min="1" max="10000" step="1" value="100">
+      <label for="nbDes">Nombre de dés <small>(sans limite)</small></label>
+      <input type="number" id="nbDes" min="1" step="1" value="100">
       <div class="raccourcis" data-cible="nbDes">
         <button data-v="1">1</button><button data-v="2">2</button><button data-v="10">10</button>
-        <button data-v="100">100</button><button data-v="1000">1 000</button><button data-v="10000">10 000</button>
+        <button data-v="100">100</button><button data-v="1000">1 000</button><button data-v="10000">10 000</button><button data-v="100000">100 000</button><button data-v="1000000">1 million</button>
       </div>
     </div>
     <div class="champ">
-      <label for="nbFaces">Nombre de faces <small>(numérotées de 1 à n, 2 à 1 000)</small></label>
-      <input type="number" id="nbFaces" min="2" max="1000" step="1" value="6">
+      <label for="nbFaces">Nombre de faces <small>(numérotées de 1 à n, sans limite)</small></label>
+      <input type="number" id="nbFaces" min="2" step="1" value="6">
       <div class="raccourcis" data-cible="nbFaces">
         <button data-v="2">2</button><button data-v="4">4</button><button data-v="6">6</button>
         <button data-v="8">8</button><button data-v="10">10</button><button data-v="12">12</button>
-        <button data-v="20">20</button><button data-v="100">100</button>
+        <button data-v="20">20</button><button data-v="100">100</button><button data-v="1000">1 000</button><button data-v="1000000">1 million</button>
       </div>
     </div>
 
@@ -152,7 +153,7 @@
       <div class="stats" id="stats"></div>
       <div id="zoneGrille" style="margin-top:12px">
         <div id="vide">Lance un tirage pour voir les dés sortir de la boule.</div>
-        <canvas id="grille" width="0" height="0"></canvas>
+        <div id="espaceur"><canvas id="grille" width="0" height="0"></canvas></div>
       </div>
     </div>
 
@@ -171,33 +172,54 @@
 (() => {
   "use strict";
 
-  const MAX_DES = 10000, MAX_FACES = 1000;
+  const FACES_MAX = Number.MAX_SAFE_INTEGER;   // limite des nombres entiers exacts en JavaScript
   const $ = id => document.getElementById(id);
   const ratio = () => Math.min(window.devicePixelRatio || 1, 2);
   const fr = n => n.toLocaleString("fr-FR");
+  const pause = () => new Promise(r => setTimeout(r, 0));
 
   // ---------- Hasard (crypto, sans biais) ----------
-  function tirerValeurs(n, faces) {
-    const out = new Uint16Array(n);
-    const buf = new Uint32Array(n);
-    crypto.getRandomValues(buf);
-    const limite = Math.floor(0x100000000 / faces) * faces;
-    const un = new Uint32Array(1);
-    for (let i = 0; i < n; i++) {
-      let x = buf[i];
-      while (x >= limite) { crypto.getRandomValues(un); x = un[0]; }
-      out[i] = (x % faces) + 1;
+  // Tirage par rejet : chaque face a exactement la même probabilité.
+  async function tirerValeurs(n, faces, progression) {
+    const grand = faces > 0xFFFFFFFF;
+    const out = faces <= 0xFFFFFFFF ? new Uint32Array(n) : new Float64Array(n);
+    const BLOC = 8192;                       // getRandomValues : 65 536 octets max par appel
+    const buf = new Uint32Array(grand ? 2 * BLOC : BLOC);
+    const un = new Uint32Array(2);
+    const P32 = 0x100000000, P53 = 2 ** 53;
+    const limite = grand ? Math.floor(P53 / faces) * faces : Math.floor(P32 / faces) * faces;
+    const tire53 = (a, b) => (a & 0x1FFFFF) * P32 + b;   // entier uniforme dans [0 ; 2^53[
+    let prochainePause = 2000000;
+    for (let d = 0; d < n; d += BLOC) {
+      const m = Math.min(BLOC, n - d);
+      crypto.getRandomValues(buf);
+      for (let k = 0; k < m; k++) {
+        let x = grand ? tire53(buf[2 * k], buf[2 * k + 1]) : buf[k];
+        while (x >= limite) {
+          crypto.getRandomValues(un);
+          x = grand ? tire53(un[0], un[1]) : un[0];
+        }
+        out[d + k] = (x % faces) + 1;
+      }
+      if (d >= prochainePause) { prochainePause += 2000000; progression(d / n); await pause(); }
     }
     return out;
   }
 
   // ---------- État ----------
   let N = 100, F = 6;
-  let valeurs = null;           // résultats du tirage (Uint16Array)
+  let valeurs = null;           // résultats du tirage
+  let tri = null;               // copie triée (pour compter vite)
   let fTirage = 6;              // nombre de faces du tirage affiché
-  let revele = new Uint8Array(0);
-  let surbrillance = null;      // valeur allumée en rouge
+  let nbReveles = 0;            // les dés 0 .. nbReveles-1 sont posés dans la grille
+  let surbrillance = null;      // { a, b } : valeurs allumées en rouge (a = b pour un seul nombre)
   let anim = null;
+  let calcul = false;
+
+  // Comptage dans la copie triée
+  function borneInf(v) { let lo = 0, hi = tri.length; while (lo < hi) { const m = (lo + hi) >>> 1; if (tri[m] < v) lo = m + 1; else hi = m; } return lo; }
+  function compter(a, b) { return borneInf(b + 1) - borneInf(a); }
+  const estAllume = v => surbrillance !== null && v >= surbrillance.a && v <= surbrillance.b;
 
   // Polyfill roundRect
   if (!CanvasRenderingContext2D.prototype.roundRect) {
@@ -410,93 +432,122 @@
     ctx.beginPath(); ctx.arc(mx, my, 6, 0, Math.PI * 2); ctx.fill();
   }
 
-  // ---------- Grille des résultats ----------
-  const G = { cv: $("grille"), s: 40, cols: 1, rows: 1 };
+  // ---------- Grille des résultats (seule la partie visible est dessinée) ----------
+  const G = { cv: $("grille"), s: 40, cols: 1, rows: 1, total: 0, espace: 0, vue: 0 };
   G.ctx = G.cv.getContext("2d");
   const zone = $("zoneGrille");
+  const espaceur = $("espaceur");
+  const HAUT_MAX = 8000000;   // hauteur maximale de défilement en pixels
 
   function preparerGrille() {
     if (!valeurs) return;
     const n = valeurs.length;
-    const W = zone.clientWidth - 14;
+    const W = zone.clientWidth - 12;
     let s = Math.floor(Math.sqrt((W * 400) / n));
     s = Math.max(8, Math.min(54, s));
     const cols = Math.max(1, Math.min(n, Math.floor(W / s)));
     const rows = Math.ceil(n / cols);
     G.s = s; G.cols = cols; G.rows = rows;
+    G.total = rows * s;
+    G.espace = Math.min(G.total, HAUT_MAX);
+    espaceur.style.width = cols * s + "px";
+    espaceur.style.height = G.espace + "px";
+    G.vue = Math.max(1, Math.min(G.total, zone.clientHeight));
     const r = ratio();
     G.cv.width = Math.round(cols * s * r);
-    G.cv.height = Math.round(rows * s * r);
+    G.cv.height = Math.round(G.vue * r);
     G.cv.style.width = cols * s + "px";
-    G.cv.style.height = rows * s + "px";
+    G.cv.style.height = G.vue + "px";
     G.ctx.setTransform(r, 0, 0, r, 0, 0);
+  }
+
+  // décalage (en pixels de contenu) correspondant au défilement
+  function decalage() {
+    const st = Math.min(zone.scrollTop, Math.max(0, G.espace - G.vue));
+    if (G.espace <= G.vue) return 0;
+    return st * (G.total - G.vue) / (G.espace - G.vue);
   }
 
   function modeDe(i) {
     if (surbrillance === null) return "normal";
-    return valeurs[i] === surbrillance ? "rouge" : "terne";
-  }
-
-  function dessinerCase(i) {
-    const s = G.s, x = (i % G.cols) * s, y = Math.floor(i / G.cols) * s;
-    const ctx = G.ctx;
-    ctx.clearRect(x, y, s, s);
-    if (revele[i]) {
-      dessinerDe(ctx, x, y, s, valeurs[i], modeDe(i), 0);
-    } else {
-      const g = Math.max(1, s * 0.08);
-      ctx.fillStyle = "rgba(255,255,255,0.04)";
-      ctx.beginPath(); ctx.roundRect(x + g, y + g, s - 2 * g, s - 2 * g, Math.max(1.5, s * 0.15)); ctx.fill();
-    }
+    return estAllume(valeurs[i]) ? "rouge" : "terne";
   }
 
   function dessinerGrille() {
     if (!valeurs) return;
-    G.ctx.clearRect(0, 0, G.cols * G.s, G.rows * G.s);
-    for (let i = 0; i < valeurs.length; i++) dessinerCase(i);
+    const ctx = G.ctx, s = G.s;
+    const off = decalage();
+    G.cv.style.top = zone.scrollTop + "px";
+    ctx.clearRect(0, 0, G.cols * s, G.vue);
+    const r0 = Math.floor(off / s), r1 = Math.min(G.rows - 1, Math.ceil((off + G.vue) / s));
+    const g = Math.max(1, s * 0.08);
+    for (let row = r0; row <= r1; row++) {
+      const y = row * s - off;
+      for (let c = 0; c < G.cols; c++) {
+        const i = row * G.cols + c;
+        if (i >= valeurs.length) break;
+        const x = c * s;
+        if (i < nbReveles) dessinerDe(ctx, x, y, s, valeurs[i], modeDe(i), 0);
+        else {
+          ctx.fillStyle = "rgba(255,255,255,0.04)";
+          ctx.beginPath(); ctx.roundRect(x + g, y + g, s - 2 * g, s - 2 * g, Math.max(1.5, s * 0.15)); ctx.fill();
+        }
+      }
+    }
   }
+
+  let defilAttente = false;
+  zone.addEventListener("scroll", () => {
+    if (defilAttente) return;
+    defilAttente = true;
+    requestAnimationFrame(() => { defilAttente = false; dessinerGrille(); });
+  });
 
   // ---------- Statistiques ----------
-  let comptes = null;
-  function calculerComptes() {
-    comptes = new Uint32Array(fTirage + 1);
-    for (let i = 0; i < valeurs.length; i++) comptes[valeurs[i]]++;
-  }
-
   function afficherStats() {
     const el = $("stats");
     if (!valeurs) { el.innerHTML = ""; return; }
-    let somme = 0, mini = Infinity, maxi = -Infinity;
-    for (const v of valeurs) { somme += v; if (v < mini) mini = v; if (v > maxi) maxi = v; }
-    let modeV = 1;
-    for (let v = 1; v <= fTirage; v++) if (comptes[v] > comptes[modeV]) modeV = v;
+    let somme = 0;
+    for (let i = 0; i < valeurs.length; i++) somme += valeurs[i];
+    const mini = tri[0], maxi = tri[tri.length - 1];
+    let modeV = tri[0], modeC = 0;
+    for (let i = 0; i < tri.length;) {
+      let j = i; while (j < tri.length && tri[j] === tri[i]) j++;
+      if (j - i > modeC) { modeC = j - i; modeV = tri[i]; }
+      i = j;
+    }
     const moy = somme / valeurs.length;
     const theo = (fTirage + 1) / 2;
     const fmt = x => x.toLocaleString("fr-FR", { maximumFractionDigits: 3 });
     el.innerHTML = `
-      <div class="stat"><b>${fr(valeurs.length)}</b><span>dés à ${fTirage} faces</span></div>
+      <div class="stat"><b>${fr(valeurs.length)}</b><span>dés à ${fr(fTirage)} faces</span></div>
       <div class="stat"><b>${fr(somme)}</b><span>somme</span></div>
       <div class="stat"><b>${fmt(moy)}</b><span>moyenne (théorique ${fmt(theo)})</span></div>
-      <div class="stat"><b>${mini} → ${maxi}</b><span>plus petit → plus grand</span></div>
-      <div class="stat"><b>${modeV}</b><span>valeur la plus fréquente (${fr(comptes[modeV])} fois)</span></div>`;
+      <div class="stat"><b>${fr(mini)} → ${fr(maxi)}</b><span>plus petit → plus grand</span></div>
+      <div class="stat"><b>${fr(modeV)}</b><span>valeur la plus fréquente (${fr(modeC)} fois)</span></div>`;
   }
 
   function afficherReponse() {
     const el = $("reponse");
     if (surbrillance === null) { el.innerHTML = ""; return; }
+    const { a, b } = surbrillance;
+    const nom = a === b ? `Le nombre <b>${fr(a)}</b> est sorti` : `Les nombres de <b>${fr(a)}</b> à <b>${fr(b)}</b> sont sortis`;
     if (!valeurs) { el.textContent = "Lance d'abord un tirage."; return; }
-    if (anim) { el.innerHTML = `Les dés <b>${surbrillance}</b> s'allument en rouge à leur sortie…`; return; }
-    const c = comptes[surbrillance] || 0;
+    if (anim || calcul) { el.innerHTML = `Les dés ${a === b ? fr(a) : fr(a) + " à " + fr(b)} s'allument en rouge à leur sortie…`; return; }
+    const c = compter(a, b);
     const n = valeurs.length;
-    const pc = ((100 * c) / n).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
-    const th = (100 / fTirage).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
-    el.innerHTML = `Le nombre <b>${surbrillance}</b> est sorti <span class="grand">${fr(c)}</span> fois sur ${fr(n)} dé${n > 1 ? "s" : ""}
+    const pourcent = x => x === 0 ? "0" : x >= 0.01 ? x.toLocaleString("fr-FR", { maximumFractionDigits: 4 })
+      : x.toLocaleString("fr-FR", { maximumSignificantDigits: 3, notation: "scientific" });
+    const pc = pourcent((100 * c) / n);
+    const th = pourcent((100 * (b - a + 1)) / fTirage);
+    el.innerHTML = `${nom} <span class="grand">${fr(c)}</span> fois sur ${fr(n)} dé${n > 1 ? "s" : ""}
       — fréquence ${pc} % (théorique : ${th} %).`;
   }
 
   // ---------- Diagramme ----------
-  const H = { cv: $("histo"), haut: 220, m: { g: 46, d: 12, h: 14, b: 28 } };
+  const H = { cv: $("histo"), haut: 220, m: { g: 52, d: 12, h: 14, b: 28 }, classes: [] };
   H.ctx = H.cv.getContext("2d");
+  const court = v => v >= 1e6 ? v.toLocaleString("fr-FR", { notation: "compact", maximumFractionDigits: 2 }) : fr(v);
 
   function dessinerHisto() {
     const r = ratio();
@@ -509,66 +560,75 @@
     const { g, d, h, b } = H.m;
     const pw = W - g - d, ph = H.haut - h - b;
     ctx.font = "12px system-ui, sans-serif";
-    if (!valeurs || anim) {
+    H.classes = [];
+    if (!valeurs || anim || calcul) {
       ctx.fillStyle = "#9aa1bd"; ctx.textAlign = "center";
-      ctx.fillText(anim ? "Tirage en cours…" : "Aucun tirage pour l'instant.", W / 2, H.haut / 2);
+      ctx.fillText(valeurs ? "Tirage en cours…" : "Aucun tirage pour l'instant.", W / 2, H.haut / 2);
       return;
     }
     const n = valeurs.length, f = fTirage;
-    const theo = n / f;
-    let maxC = theo;
-    for (let v = 1; v <= f; v++) if (comptes[v] > maxC) maxC = comptes[v];
+    // une barre par valeur, ou des classes de valeurs si les faces sont trop nombreuses
+    const K = f <= Math.floor(pw / 2) ? f : Math.max(1, Math.floor(pw / 3));
+    let maxC = 0;
+    for (let j = 0; j < K; j++) {
+      const lo = Math.floor((j * f) / K) + 1, hi = Math.floor(((j + 1) * f) / K);
+      const c = compter(lo, hi);
+      const theo = (n * (hi - lo + 1)) / f;
+      H.classes.push({ lo, hi, c, theo });
+      maxC = Math.max(maxC, c, theo);
+    }
     maxC = Math.max(1, maxC * 1.08);
-    // axes et graduations
     ctx.strokeStyle = "#2a3050"; ctx.fillStyle = "#9aa1bd"; ctx.lineWidth = 1;
     ctx.textAlign = "right"; ctx.textBaseline = "middle";
     for (let k = 0; k <= 4; k++) {
       const val = (maxC * k) / 4;
       const y = h + ph - (val / maxC) * ph;
       ctx.beginPath(); ctx.moveTo(g, y + 0.5); ctx.lineTo(g + pw, y + 0.5); ctx.stroke();
-      ctx.fillText(fr(Math.round(val)), g - 6, y);
+      ctx.fillText(court(Math.round(val)), g - 6, y);
     }
-    // barres
-    const bw = pw / f;
+    const bw = pw / K;
     const ecart = bw > 5 ? bw * 0.18 : 0;
-    for (let v = 1; v <= f; v++) {
-      const c = comptes[v];
-      const bh = (c / maxC) * ph;
-      const x = g + (v - 1) * bw;
-      ctx.fillStyle = v === surbrillance ? "#ff2a3a" : "#5b8cff";
+    ctx.strokeStyle = "#f2c75c"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    H.classes.forEach((cl, j) => {
+      const x = g + j * bw;
+      const bh = (cl.c / maxC) * ph;
+      const allume = surbrillance !== null && cl.lo <= surbrillance.b && cl.hi >= surbrillance.a;
+      ctx.fillStyle = allume ? "#ff2a3a" : "#5b8cff";
       ctx.fillRect(x + ecart / 2, h + ph - bh, Math.max(0.6, bw - ecart), bh);
-    }
-    // ligne théorique
-    const yt = h + ph - (theo / maxC) * ph;
-    ctx.strokeStyle = "#f2c75c"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(g, yt); ctx.lineTo(g + pw, yt); ctx.stroke();
-    ctx.setLineDash([]);
-    // étiquettes des faces
+      const yt = h + ph - (cl.theo / maxC) * ph;
+      if (j === 0) ctx.moveTo(x, yt); else ctx.lineTo(x, yt);
+      ctx.lineTo(x + bw, yt);
+    });
+    ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = "#9aa1bd"; ctx.textAlign = "center"; ctx.textBaseline = "top";
-    const pas = Math.max(1, Math.ceil(f / Math.max(1, Math.floor(pw / 32))));
-    let derniere = -Infinity;
-    for (let v = 1; v <= f; v++) {
-      if ((v - 1) % pas === 0 || (v === f && v - derniere >= pas * 0.6)) {
-        ctx.fillText(String(v), g + (v - 0.5) * bw, h + ph + 6);
-        derniere = v;
-      }
+    let largeurEtiq = 24;
+    for (const cl of [H.classes[0], H.classes[K >> 1], H.classes[K - 1]]) largeurEtiq = Math.max(largeurEtiq, ctx.measureText(court(cl.lo)).width + 14);
+    const pas = Math.max(1, Math.ceil(K / Math.max(1, Math.floor(pw / largeurEtiq))));
+    for (let j = 0; j < K; j += pas) {
+      const cl = H.classes[j];
+      ctx.fillText(court(cl.lo), g + (j + 0.5) * bw, h + ph + 6);
+    }
+    if (K < f) {
+      ctx.textAlign = "right";
+      ctx.fillText(`(classes de ${court(Math.round(f / K))} valeurs)`, g + pw, 0);
     }
   }
 
   H.cv.addEventListener("click", e => {
-    if (!valeurs) return;
+    if (!valeurs || !H.classes.length) return;
     const rect = H.cv.getBoundingClientRect();
     const x = e.clientX - rect.left - H.m.g;
     const pw = rect.width - H.m.g - H.m.d;
     if (x < 0 || x > pw) return;
-    const v = Math.floor((x / pw) * fTirage) + 1;
-    allumer(Math.min(fTirage, Math.max(1, v)));
+    const j = Math.min(H.classes.length - 1, Math.floor((x / pw) * H.classes.length));
+    allumer(H.classes[j].lo, H.classes[j].hi);
   });
 
   // ---------- Surbrillance ----------
-  function allumer(v) {
-    surbrillance = v;
-    $("nbCherche").value = v;
+  function allumer(a, b = a) {
+    surbrillance = { a, b };
+    $("nbCherche").value = a;
     dessinerGrille();
     dessinerHisto();
     afficherReponse();
@@ -584,10 +644,10 @@
     const fMax = valeurs ? fTirage : F;
     const v = Math.round(Number($("nbCherche").value));
     if (!Number.isFinite(v) || v < 1 || v > fMax) {
-      $("reponse").textContent = `Choisis un nombre entre 1 et ${fMax}.`;
+      $("reponse").textContent = `Choisis un nombre entre 1 et ${fr(fMax)}.`;
       return;
     }
-    if (!valeurs) { surbrillance = v; afficherReponse(); return; }
+    if (!valeurs) { surbrillance = { a: v, b: v }; afficherReponse(); return; }
     allumer(v);
   });
   $("nbCherche").addEventListener("keydown", e => { if (e.key === "Enter") $("btnChercher").click(); });
@@ -598,15 +658,15 @@
   function indexSous(e) {
     const rect = G.cv.getBoundingClientRect();
     const col = Math.floor((e.clientX - rect.left) / G.s);
-    const lig = Math.floor((e.clientY - rect.top) / G.s);
+    const lig = Math.floor((e.clientY - rect.top + decalage()) / G.s);
     if (col < 0 || col >= G.cols || lig < 0) return -1;
     const i = lig * G.cols + col;
-    return valeurs && i < valeurs.length && revele[i] ? i : -1;
+    return valeurs && i < valeurs.length && i < nbReveles ? i : -1;
   }
   G.cv.addEventListener("mousemove", e => {
     const i = indexSous(e);
     if (i < 0) { bulle.style.display = "none"; return; }
-    bulle.textContent = `Dé n° ${fr(i + 1)} : ${valeurs[i]}`;
+    bulle.textContent = `Dé n° ${fr(i + 1)} : ${fr(valeurs[i])}`;
     bulle.style.display = "block";
     bulle.style.left = e.clientX + 12 + "px";
     bulle.style.top = e.clientY + 12 + "px";
@@ -615,7 +675,8 @@
   G.cv.addEventListener("click", e => {
     const i = indexSous(e);
     if (i < 0) return;
-    if (surbrillance === valeurs[i]) eteindre(); else allumer(valeurs[i]);
+    const v = valeurs[i];
+    if (surbrillance && surbrillance.a === v && surbrillance.b === v) eteindre(); else allumer(v);
   });
 
   // ---------- Vol des dés (calque plein écran) ----------
@@ -635,9 +696,8 @@
     let f = Math.round(Number($("nbFaces").value));
     if (!Number.isFinite(n) || n < 1) n = 1;
     if (!Number.isFinite(f) || f < 2) f = 2;
-    n = Math.min(MAX_DES, n); f = Math.min(MAX_FACES, f);
+    f = Math.min(FACES_MAX, f);
     $("nbDes").value = n; $("nbFaces").value = f;
-    $("nbCherche").max = f;
     const change = n !== N || f !== F;
     N = n; F = f;
     return change;
@@ -649,22 +709,42 @@
     document.querySelectorAll(".raccourcis button").forEach(b => (b.disabled = oui));
   }
 
-  function tirer() {
-    if (anim) return;
+  async function tirer() {
+    if (anim || calcul) return;
     lireReglages();
+    calcul = true;
+    verrouiller(true);
+    $("statut").textContent = "Préparation des dés…";
+    await pause();
+    try {
+      valeurs = null; tri = null;
+      const v = await tirerValeurs(N, F, p => {
+        $("statut").textContent = `Préparation des dés… ${Math.floor(p * 100)} %`;
+      });
+      $("statut").textContent = "Rangement des résultats…";
+      await pause();
+      tri = v.slice().sort();
+      valeurs = v;
+    } catch (err) {
+      calcul = false; verrouiller(false);
+      valeurs = null; tri = null;
+      $("statut").textContent = `Pas assez de mémoire pour ${fr(N)} dés : essaie un nombre plus petit.`;
+      return;
+    }
+    calcul = false;
     preparerTambour();
     T.vide = false;
-    valeurs = tirerValeurs(N, F);
     fTirage = F;
-    calculerComptes();
-    if (surbrillance !== null && surbrillance > F) surbrillance = null;
-    revele = new Uint8Array(N);
+    if (surbrillance !== null && surbrillance.a > F) surbrillance = null;
+    nbReveles = 0;
     $("vide").style.display = "none";
+    zone.scrollTop = 0;
     preparerGrille();
 
     if ($("sansAnim").checked) {
-      revele.fill(1);
+      nbReveles = N;
       T.vide = true;
+      verrouiller(false);
       dessinerGrille(); afficherStats(); dessinerHisto(); afficherReponse();
       $("statut").textContent = `${fr(N)} dé${N > 1 ? "s" : ""} tiré${N > 1 ? "s" : ""}`;
       return;
@@ -677,10 +757,8 @@
     dessinerGrille();
     $("stats").innerHTML = "";
     dessinerHisto();
-    verrouiller(true);
     afficherReponse();
     $("statut").textContent = "La boule tourne…";
-    zone.scrollTop = 0;
   }
 
   function terminer() {
@@ -705,8 +783,7 @@
 
     anim.sortis = Math.min(n, Math.floor(te / dt) + 1);
     const poses = te < vol ? 0 : Math.min(n, Math.floor((te - vol) / dt) + 1);
-    for (let i = anim.poses; i < poses; i++) { revele[i] = 1; dessinerCase(i); }
-    anim.poses = poses;
+    if (poses !== nbReveles) { nbReveles = poses; dessinerGrille(); }
     $("statut").textContent = `Sortie des dés : ${fr(anim.sortis)} / ${fr(n)}`;
 
     // dés en vol
@@ -715,15 +792,14 @@
     const oy = rT.top + (T.sortie.y * rT.height) / T.H;
     const rG = G.cv.getBoundingClientRect();
     const rZ = zone.getBoundingClientRect();
-    const s = G.s;
-    const premier = Math.max(poses, 0), dernier = anim.sortis - 1;
-    const nbVol = Math.ceil((dernier - premier + 1) / pasVol);
-    const avecTexte = nbVol < 350;
-    for (let i = premier; i <= dernier; i++) {
-      if (i % pasVol !== 0) continue;
+    const s = G.s, off = decalage();
+    const dernier = anim.sortis - 1;
+    const premier = Math.ceil(poses / pasVol) * pasVol;
+    const avecTexte = (dernier - premier) / pasVol < 350;
+    for (let i = premier; i <= dernier; i += pasVol) {
       const p = Math.min(1, Math.max(0, (te - i * dt) / vol));
-      let tx = rG.left + (i % G.cols) * s + s / 2;
-      let ty = rG.top + Math.floor(i / G.cols) * s + s / 2;
+      const tx = rG.left + (i % G.cols) * s + s / 2;
+      let ty = rG.top + Math.floor(i / G.cols) * s - off + s / 2;
       let alpha = 1;
       if (ty > rZ.bottom - s / 2) { ty = rZ.bottom - s / 2; alpha = 1 - p; }
       else if (ty < rZ.top + s / 2) { ty = rZ.top + s / 2; alpha = 1 - p; }
@@ -753,13 +829,13 @@
   document.querySelectorAll(".raccourcis").forEach(div => {
     div.addEventListener("click", e => {
       const b = e.target.closest("button");
-      if (!b || anim) return;
+      if (!b || anim || calcul) return;
       $(div.dataset.cible).value = b.dataset.v;
       if (lireReglages()) { T.vide = false; preparerTambour(); }
     });
   });
   ["nbDes", "nbFaces"].forEach(id => {
-    $(id).addEventListener("change", () => { if (!anim && lireReglages()) { T.vide = false; preparerTambour(); } });
+    $(id).addEventListener("change", () => { if (!anim && !calcul && lireReglages()) { T.vide = false; preparerTambour(); } });
     $(id).addEventListener("keydown", e => { if (e.key === "Enter") tirer(); });
   });
 

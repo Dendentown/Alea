@@ -4,8 +4,9 @@ Logiciel de tirage aléatoire façon loto : une boule contenant les dés tourne,
 
 ## Fonctionnalités
 
-- **Nombre de dés** : de 1 à 10 000.
-- **Nombre de faces** : de 2 à 1 000 (faces numérotées de 1 à n).
+- **Nombre de dés** : sans limite (testé jusqu'à 20 millions ; au-delà, la limite est la mémoire de l'ordinateur).
+- **Nombre de faces** : sans limite (faces numérotées de 1 à n), jusqu'à 9 007 199 254 740 991, le plus grand entier exact en JavaScript.
+- Avec beaucoup de faces, le diagramme regroupe les valeurs en classes ; un clic sur une classe allume tous les dés de cet intervalle.
 - **Animation** : la boule tourne, puis les dés sortent par la goulotte et viennent se poser dans la grille.
 - **Combien de fois est sorti un nombre ?** : on saisit un nombre et les dés correspondants **s'allument en rouge**, avec l'effectif et la fréquence (comparée à la fréquence théorique).
 - Un clic sur un dé ou sur une barre du diagramme allume tous les dés de cette valeur.
