@@ -87,7 +87,6 @@
   #espaceur { position: relative; margin: 0 auto; }
   #grille { display: block; position: absolute; left: 0; top: 0; cursor: pointer; }
   #vide { color: var(--doux); text-align: center; padding: 40px 10px; }
-  #histo { display: block; width: 100%; cursor: pointer; }
   #bulle {
     position: fixed; pointer-events: none; z-index: 20; display: none;
     background: #000c; color: #fff; padding: 4px 8px; border-radius: 6px; font-size: .85rem;
@@ -139,12 +138,6 @@
         <div id="vide">Lance un tirage pour voir les dés sortir de la boule.</div>
         <div id="espaceur"><canvas id="grille" width="0" height="0"></canvas></div>
       </div>
-    </div>
-
-    <div class="panneau">
-      <h2>Répartition des résultats</h2>
-      <canvas id="histo" height="220"></canvas>
-      <p class="aide">La ligne pointillée jaune indique l'effectif théorique (nombre de dés ÷ nombre de faces).</p>
     </div>
   </section>
 </main>
@@ -520,107 +513,19 @@
     if (anim || calcul) { el.innerHTML = `Les dés ${a === b ? fr(a) : fr(a) + " à " + fr(b)} s'allument en rouge à leur sortie…`; return; }
     const c = compter(a, b);
     const n = valeurs.length;
-    const pourcent = x => x === 0 ? "0" : x >= 0.01 ? x.toLocaleString("fr-FR", { maximumFractionDigits: 4 })
-      : x.toLocaleString("fr-FR", { maximumSignificantDigits: 3, notation: "scientific" });
-    const pc = pourcent((100 * c) / n);
-    const th = pourcent((100 * (b - a + 1)) / fTirage);
-    el.innerHTML = `${nom} <span class="grand">${fr(c)}</span> fois sur ${fr(n)} dé${n > 1 ? "s" : ""}
-      — fréquence ${pc} % (théorique : ${th} %).`;
+    el.innerHTML = `${nom} <span class="grand">${fr(c)}</span> fois sur ${fr(n)} dé${n > 1 ? "s" : ""}.`;
   }
-
-  // ---------- Diagramme ----------
-  const H = { cv: $("histo"), haut: 220, m: { g: 52, d: 12, h: 14, b: 28 }, classes: [] };
-  H.ctx = H.cv.getContext("2d");
-  const court = v => v >= 1e6 ? v.toLocaleString("fr-FR", { notation: "compact", maximumFractionDigits: 2 }) : fr(v);
-
-  function dessinerHisto() {
-    const r = ratio();
-    const W = H.cv.clientWidth || 600;
-    H.cv.width = W * r; H.cv.height = H.haut * r;
-    H.cv.style.height = H.haut + "px";
-    const ctx = H.ctx;
-    ctx.setTransform(r, 0, 0, r, 0, 0);
-    ctx.clearRect(0, 0, W, H.haut);
-    const { g, d, h, b } = H.m;
-    const pw = W - g - d, ph = H.haut - h - b;
-    ctx.font = "12px system-ui, sans-serif";
-    H.classes = [];
-    if (!valeurs || anim || calcul) {
-      ctx.fillStyle = "#9aa1bd"; ctx.textAlign = "center";
-      ctx.fillText(valeurs ? "Tirage en cours…" : "Aucun tirage pour l'instant.", W / 2, H.haut / 2);
-      return;
-    }
-    const n = valeurs.length, f = fTirage;
-    // une barre par valeur, ou des classes de valeurs si les faces sont trop nombreuses
-    const K = f <= Math.floor(pw / 2) ? f : Math.max(1, Math.floor(pw / 3));
-    let maxC = 0;
-    for (let j = 0; j < K; j++) {
-      const lo = Math.floor((j * f) / K) + 1, hi = Math.floor(((j + 1) * f) / K);
-      const c = compter(lo, hi);
-      const theo = (n * (hi - lo + 1)) / f;
-      H.classes.push({ lo, hi, c, theo });
-      maxC = Math.max(maxC, c, theo);
-    }
-    maxC = Math.max(1, maxC * 1.08);
-    ctx.strokeStyle = "#2a3050"; ctx.fillStyle = "#9aa1bd"; ctx.lineWidth = 1;
-    ctx.textAlign = "right"; ctx.textBaseline = "middle";
-    for (let k = 0; k <= 4; k++) {
-      const val = (maxC * k) / 4;
-      const y = h + ph - (val / maxC) * ph;
-      ctx.beginPath(); ctx.moveTo(g, y + 0.5); ctx.lineTo(g + pw, y + 0.5); ctx.stroke();
-      ctx.fillText(court(Math.round(val)), g - 6, y);
-    }
-    const bw = pw / K;
-    const ecart = bw > 5 ? bw * 0.18 : 0;
-    ctx.strokeStyle = "#f2c75c"; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]);
-    ctx.beginPath();
-    H.classes.forEach((cl, j) => {
-      const x = g + j * bw;
-      const bh = (cl.c / maxC) * ph;
-      const allume = surbrillance !== null && cl.lo <= surbrillance.b && cl.hi >= surbrillance.a;
-      ctx.fillStyle = allume ? "#ff2a3a" : "#5b8cff";
-      ctx.fillRect(x + ecart / 2, h + ph - bh, Math.max(0.6, bw - ecart), bh);
-      const yt = h + ph - (cl.theo / maxC) * ph;
-      if (j === 0) ctx.moveTo(x, yt); else ctx.lineTo(x, yt);
-      ctx.lineTo(x + bw, yt);
-    });
-    ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = "#9aa1bd"; ctx.textAlign = "center"; ctx.textBaseline = "top";
-    let largeurEtiq = 24;
-    for (const cl of [H.classes[0], H.classes[K >> 1], H.classes[K - 1]]) largeurEtiq = Math.max(largeurEtiq, ctx.measureText(court(cl.lo)).width + 14);
-    const pas = Math.max(1, Math.ceil(K / Math.max(1, Math.floor(pw / largeurEtiq))));
-    for (let j = 0; j < K; j += pas) {
-      const cl = H.classes[j];
-      ctx.fillText(court(cl.lo), g + (j + 0.5) * bw, h + ph + 6);
-    }
-    if (K < f) {
-      ctx.textAlign = "right";
-      ctx.fillText(`(classes de ${court(Math.round(f / K))} valeurs)`, g + pw, 0);
-    }
-  }
-
-  H.cv.addEventListener("click", e => {
-    if (!valeurs || !H.classes.length) return;
-    const rect = H.cv.getBoundingClientRect();
-    const x = e.clientX - rect.left - H.m.g;
-    const pw = rect.width - H.m.g - H.m.d;
-    if (x < 0 || x > pw) return;
-    const j = Math.min(H.classes.length - 1, Math.floor((x / pw) * H.classes.length));
-    allumer(H.classes[j].lo, H.classes[j].hi);
-  });
 
   // ---------- Surbrillance ----------
   function allumer(a, b = a) {
     surbrillance = { a, b };
     $("nbCherche").value = a;
     dessinerGrille();
-    dessinerHisto();
     afficherReponse();
   }
   function eteindre() {
     surbrillance = null;
     dessinerGrille();
-    dessinerHisto();
     afficherReponse();
   }
 
@@ -728,7 +633,7 @@
       nbReveles = N;
       T.vide = true;
       verrouiller(false);
-      dessinerGrille(); afficherStats(); dessinerHisto(); afficherReponse();
+      dessinerGrille(); afficherStats(); afficherReponse();
       $("statut").textContent = `${fr(N)} dé${N > 1 ? "s" : ""} tiré${N > 1 ? "s" : ""}`;
       return;
     }
@@ -739,7 +644,6 @@
     anim = { t0: performance.now(), melange: 1500, D, vol, pasVol, N, sortis: 0, poses: 0 };
     dessinerGrille();
     $("stats").innerHTML = "";
-    dessinerHisto();
     afficherReponse();
     $("statut").textContent = "La boule tourne…";
   }
@@ -749,7 +653,7 @@
     T.vide = true;
     V.ctx.clearRect(0, 0, innerWidth, innerHeight);
     verrouiller(false);
-    afficherStats(); dessinerHisto(); afficherReponse();
+    afficherStats(); afficherReponse();
     $("statut").textContent = `${fr(N)} dé${N > 1 ? "s" : ""} sorti${N > 1 ? "s" : ""} !`;
   }
 
@@ -820,14 +724,12 @@
     clearTimeout(attente);
     attente = setTimeout(() => {
       if (valeurs) { preparerGrille(); dessinerGrille(); }
-      dessinerHisto();
     }, 120);
   });
 
   // ---------- Démarrage ----------
   lireReglages();
   preparerTambour();
-  dessinerHisto();
   requestAnimationFrame(boucle);
 })();
 </script>
