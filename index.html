@@ -56,12 +56,6 @@
     border-radius: 8px;
   }
   input[type=number]:focus { outline: 2px solid var(--accent); border-color: transparent; }
-  .raccourcis { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-  .raccourcis button {
-    background: #222845; color: var(--texte); border: 1px solid var(--bord);
-    border-radius: 6px; padding: 3px 8px; font-size: .85rem; cursor: pointer;
-  }
-  .raccourcis button:hover { background: #2d3560; }
   #tambour { display: block; margin: 4px auto 0; max-width: 100%; }
   #statut { text-align: center; color: var(--doux); min-height: 1.4em; margin: 4px 0 10px; font-variant-numeric: tabular-nums; }
   #btnTirer {
@@ -112,21 +106,12 @@
   <section class="panneau">
     <h2>Réglages</h2>
     <div class="champ">
-      <label for="nbDes">Nombre de dés <small>(sans limite)</small></label>
+      <label for="nbDes">Nombre de dés</label>
       <input type="number" id="nbDes" min="1" step="1" value="100">
-      <div class="raccourcis" data-cible="nbDes">
-        <button data-v="1">1</button><button data-v="2">2</button><button data-v="10">10</button>
-        <button data-v="100">100</button><button data-v="1000">1 000</button><button data-v="10000">10 000</button><button data-v="100000">100 000</button><button data-v="1000000">1 million</button>
-      </div>
     </div>
     <div class="champ">
-      <label for="nbFaces">Nombre de faces <small>(numérotées de 1 à n, sans limite)</small></label>
+      <label for="nbFaces">Nombre de faces</label>
       <input type="number" id="nbFaces" min="2" step="1" value="6">
-      <div class="raccourcis" data-cible="nbFaces">
-        <button data-v="2">2</button><button data-v="4">4</button><button data-v="6">6</button>
-        <button data-v="8">8</button><button data-v="10">10</button><button data-v="12">12</button>
-        <button data-v="20">20</button><button data-v="100">100</button><button data-v="1000">1 000</button><button data-v="1000000">1 million</button>
-      </div>
     </div>
 
     <canvas id="tambour" width="300" height="330"></canvas>
@@ -145,7 +130,6 @@
         <button id="btnEffacer" class="secondaire">Effacer</button>
       </div>
       <div id="reponse"></div>
-      <p class="aide">Astuce : clique sur un dé ou sur une barre du diagramme pour allumer tous les dés de cette valeur.</p>
     </div>
 
     <div class="panneau">
@@ -706,7 +690,6 @@
   function verrouiller(oui) {
     $("btnTirer").disabled = oui;
     $("nbDes").disabled = oui; $("nbFaces").disabled = oui;
-    document.querySelectorAll(".raccourcis button").forEach(b => (b.disabled = oui));
   }
 
   async function tirer() {
@@ -826,14 +809,6 @@
 
   // ---------- Événements ----------
   $("btnTirer").addEventListener("click", tirer);
-  document.querySelectorAll(".raccourcis").forEach(div => {
-    div.addEventListener("click", e => {
-      const b = e.target.closest("button");
-      if (!b || anim || calcul) return;
-      $(div.dataset.cible).value = b.dataset.v;
-      if (lireReglages()) { T.vide = false; preparerTambour(); }
-    });
-  });
   ["nbDes", "nbFaces"].forEach(id => {
     $(id).addEventListener("change", () => { if (!anim && !calcul && lireReglages()) { T.vide = false; preparerTambour(); } });
     $(id).addEventListener("keydown", e => { if (e.key === "Enter") tirer(); });
