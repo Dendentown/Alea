@@ -56,6 +56,8 @@
     border-radius: 8px;
   }
   input[type=number]:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  #de3d { display: block; margin: 8px auto 0; max-width: 100%; }
+  #nomDe { text-align: center; color: var(--doux); font-size: .9rem; }
   #tambour { display: block; margin: 4px auto 0; max-width: 100%; }
   #statut { text-align: center; color: var(--doux); min-height: 1.4em; margin: 4px 0 10px; font-variant-numeric: tabular-nums; }
   #btnTirer {
@@ -108,6 +110,8 @@
     <div class="champ">
       <label for="nbFaces">Nombre de faces</label>
       <input type="number" id="nbFaces" min="2" step="1" value="6">
+      <canvas id="de3d" width="300" height="150"></canvas>
+      <div id="nomDe"></div>
     </div>
 
     <canvas id="tambour" width="300" height="330"></canvas>
@@ -206,16 +210,70 @@
     };
   }
 
+  // ---------- Forme des dés selon le nombre de faces ----------
+  // 2 : pièce · 4 : tétraèdre · 6 : cube · 8 : octaèdre · 12 : dodécaèdre · 20 : icosaèdre
+  // autre nombre pair jusqu'à 40 : trapézoèdre (faces en cerf-volant, comme le dé à 10)
+  // nombre impair jusqu'à 39 : dé long (prisme) · au-delà de 40 : boule
+  const LIMITE_POLYEDRE = 40;
+  function typeDe(n) {
+    if (n === 2) return "piece";
+    if (n === 4) return "tetraedre";
+    if (n === 6) return "cube";
+    if (n === 8) return "octaedre";
+    if (n === 12) return "dodecaedre";
+    if (n === 20) return "icosaedre";
+    if (n > LIMITE_POLYEDRE) return "boule";
+    return n % 2 === 0 ? "trapezoedre" : "prisme";
+  }
+  const FORME_2D = {
+    piece: "cercle", tetraedre: "triangle", cube: "carre", octaedre: "triangle",
+    dodecaedre: "pentagone", icosaedre: "triangle", trapezoedre: "cerfvolant",
+    prisme: "rectangle", boule: "cercle"
+  };
+  const formeDe = n => FORME_2D[typeDe(n)];
+  function nomDe(n) {
+    const t = typeDe(n);
+    return {
+      piece: "Pièce à 2 faces", tetraedre: "Tétraèdre à 4 faces", cube: "Cube à 6 faces",
+      octaedre: "Octaèdre à 8 faces", dodecaedre: "Dodécaèdre à 12 faces", icosaedre: "Icosaèdre à 20 faces",
+      trapezoedre: `Trapézoèdre à ${n} faces`, prisme: `Dé long à ${n} faces`, boule: `Boule à ${fr(n)} faces`
+    }[t];
+  }
+
+  // Tracé 2D de la face (centrée en 0, largeur w) + position et taille du numéro
+  const R3 = Math.sqrt(3) / 2;
+  const FORMES = {
+    carre: { k: 0.62, l: 0.93, ty: 0, chemin(ctx, w) { ctx.roundRect(-w / 2, -w / 2, w, w, Math.max(1.5, w * 0.2)); } },
+    triangle: { k: 0.4, l: 0.5, ty: 0.14, chemin(ctx, w) {
+      const h = w * R3;
+      ctx.moveTo(0, -h * 0.58); ctx.lineTo(w / 2, h * 0.42); ctx.lineTo(-w / 2, h * 0.42); ctx.closePath();
+    } },
+    pentagone: { k: 0.5, l: 0.72, ty: 0.04, chemin(ctx, w) {
+      const r = w * 0.53;
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+        const x = Math.cos(a) * r, y = Math.sin(a) * r + w * 0.05;
+        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      }
+      ctx.closePath();
+    } },
+    cerfvolant: { k: 0.42, l: 0.55, ty: 0.04, chemin(ctx, w) {
+      ctx.moveTo(0, -w * 0.52); ctx.lineTo(w * 0.44, w * 0.1); ctx.lineTo(0, w * 0.44); ctx.lineTo(-w * 0.44, w * 0.1); ctx.closePath();
+    } },
+    rectangle: { k: 0.42, l: 0.52, ty: 0, chemin(ctx, w) { ctx.roundRect(-w * 0.3, -w / 2, w * 0.6, w, Math.max(1.5, w * 0.1)); } },
+    cercle: { k: 0.58, l: 0.85, ty: 0, chemin(ctx, w) { ctx.arc(0, 0, w / 2, 0, Math.PI * 2); } }
+  };
+
   // ---------- Dessin d'un dé ----------
-  function dessinerDe(ctx, x, y, s, valeur, mode, rot) {
+  function dessinerDe(ctx, x, y, s, valeur, mode, rot, forme = "carre") {
+    const F2 = FORMES[forme] || FORMES.carre;
     const g = Math.max(1, s * 0.08);
     const w = s - 2 * g;
-    const rr = Math.max(1.5, w * 0.2);
     ctx.save();
     ctx.translate(x + s / 2, y + s / 2);
     if (rot) ctx.rotate(rot);
     ctx.beginPath();
-    ctx.roundRect(-w / 2, -w / 2, w, w, rr);
+    F2.chemin(ctx, w);
     if (mode === "rouge") {
       const grad = ctx.createRadialGradient(0, 0, w * 0.05, 0, 0, w * 0.75);
       grad.addColorStop(0, "#ffb3b3");
@@ -229,22 +287,195 @@
     }
     ctx.fill();
     if (w >= 9) {
+      ctx.lineJoin = "round";
       ctx.lineWidth = mode === "rouge" ? Math.max(1, w * 0.06) : 1;
       ctx.strokeStyle = mode === "rouge" ? "#ffe0e0" : "rgba(0,0,0,.35)";
       ctx.stroke();
     }
     if (w >= 11 && valeur != null) {
       const txt = String(valeur);
-      const fs = Math.min(w * 0.62, (w * 1.55) / txt.length);
+      const fs = Math.min(w * F2.k, (w * F2.l) / (0.6 * txt.length));
       if (fs >= 6) {
         ctx.fillStyle = mode === "rouge" ? "#fff" : mode === "terne" ? "#7d849c" : "#1b2030";
         ctx.font = `700 ${fs}px system-ui, sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(txt, 0, fs * 0.05);
+        ctx.fillText(txt, 0, w * F2.ty + fs * 0.05);
       }
     }
     ctx.restore();
+  }
+
+  // ---------- Dé en 3D sous « Nombre de faces » ----------
+  const PHI = (1 + Math.sqrt(5)) / 2;
+  const sous = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const vect = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const scal = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const norme = a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+
+  // Enveloppe convexe (pour les solides de Platon) : trouve les faces planes
+  function enveloppe(P) {
+    const faces = [], vues = new Set(), eps = 1e-6;
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) for (let k = j + 1; k < P.length; k++) {
+      let n = vect(sous(P[j], P[i]), sous(P[k], P[i]));
+      if (Math.hypot(...n) < eps) continue;
+      n = norme(n);
+      let d = scal(n, P[i]), pos = 0, neg = 0;
+      for (const p of P) { const e = scal(n, p) - d; if (e > eps) pos++; else if (e < -eps) neg++; }
+      if (pos && neg) continue;
+      if (pos) { n = n.map(c => -c); d = -d; }
+      const sur = [];
+      P.forEach((p, m) => { if (Math.abs(scal(n, p) - d) < eps) sur.push(m); });
+      const cle = sur.join(",");
+      if (vues.has(cle)) continue;
+      vues.add(cle);
+      const c = [0, 1, 2].map(a => sur.reduce((t, m) => t + P[m][a], 0) / sur.length);
+      const u = norme(sous(P[sur[0]], c)), v = vect(n, u);
+      sur.sort((a, b) => {
+        const pa = sous(P[a], c), pb = sous(P[b], c);
+        return Math.atan2(scal(v, pa), scal(u, pa)) - Math.atan2(scal(v, pb), scal(u, pb));
+      });
+      faces.push(sur);
+    }
+    return faces;
+  }
+
+  function solide(n) {
+    const t = typeDe(n);
+    let S = [], faces = [], numerotees = null;
+    const signes = [-1, 1];
+    if (t === "tetraedre") S = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
+    else if (t === "cube") { for (const a of signes) for (const b of signes) for (const c of signes) S.push([a, b, c]); }
+    else if (t === "octaedre") S = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    else if (t === "icosaedre") {
+      for (const a of signes) for (const b of signes) S.push([0, a, b * PHI], [a, b * PHI, 0], [a * PHI, 0, b]);
+    } else if (t === "dodecaedre") {
+      for (const a of signes) for (const b of signes) for (const c of signes) S.push([a, b, c]);
+      for (const a of signes) for (const b of signes) S.push([0, a / PHI, b * PHI], [a / PHI, b * PHI, 0], [a * PHI, 0, b / PHI]);
+    }
+    if (S.length) faces = enveloppe(S);
+    else if (t === "trapezoedre") {
+      const k = n / 2, co = Math.cos(Math.PI / k), h = 1.15, c = (h * (1 - co)) / (1 + co);
+      S.push([0, h, 0], [0, -h, 0]);
+      for (let i = 0; i < k; i++) {
+        const a = (2 * Math.PI * i) / k, b = (2 * Math.PI * (i + 0.5)) / k;
+        S.push([Math.cos(a), c, Math.sin(a)], [Math.cos(b), -c, Math.sin(b)]);
+      }
+      const U = i => 2 + 2 * (i % k), L = i => 3 + 2 * (i % k);
+      for (let i = 0; i < k; i++) faces.push([0, U(i), L(i), U(i + 1)]);
+      for (let i = 0; i < k; i++) faces.push([1, L(i), U(i + 1), L(i + 1)]);
+    } else if (t === "prisme") {
+      const r = 0.42, x0 = 0.75, xp = 1.05;
+      S.push([-xp, 0, 0], [xp, 0, 0]);
+      for (let i = 0; i < n; i++) {
+        const a = (2 * Math.PI * i) / n;
+        S.push([-x0, r * Math.cos(a), r * Math.sin(a)], [x0, r * Math.cos(a), r * Math.sin(a)]);
+      }
+      const A = i => 2 + 2 * (i % n), B = i => 3 + 2 * (i % n);
+      for (let i = 0; i < n; i++) faces.push([A(i), A(i + 1), B(i + 1), B(i)]);
+      for (let i = 0; i < n; i++) faces.push([0, A(i + 1), A(i)], [1, B(i), B(i + 1)]);
+      numerotees = n;
+    } else if (t === "piece") {
+      const m = 36, e = 0.16;
+      for (let i = 0; i < m; i++) {
+        const a = (2 * Math.PI * i) / m;
+        S.push([Math.cos(a), e, Math.sin(a)], [Math.cos(a), -e, Math.sin(a)]);
+      }
+      faces.push([...Array(m).keys()].map(i => 2 * i));
+      faces.push([...Array(m).keys()].map(i => 2 * i + 1));
+      for (let i = 0; i < m; i++) faces.push([2 * i, 2 * ((i + 1) % m), 2 * ((i + 1) % m) + 1, 2 * i + 1]);
+      numerotees = 2;
+    } else { // boule
+      const lo = 20, la = 12;
+      S.push([0, 1, 0], [0, -1, 0]);
+      for (let j = 1; j < la; j++) for (let i = 0; i < lo; i++) {
+        const p = (Math.PI * j) / la, a = (2 * Math.PI * i) / lo;
+        S.push([Math.sin(p) * Math.cos(a), Math.cos(p), Math.sin(p) * Math.sin(a)]);
+      }
+      const V = (j, i) => 2 + (j - 1) * lo + (i % lo);
+      for (let i = 0; i < lo; i++) faces.push([0, V(1, i), V(1, i + 1)], [1, V(la - 1, i + 1), V(la - 1, i)]);
+      for (let j = 1; j < la - 1; j++) for (let i = 0; i < lo; i++) faces.push([V(j, i), V(j + 1, i), V(j + 1, i + 1), V(j, i + 1)]);
+      numerotees = 0;
+    }
+    const rmax = Math.max(...S.map(p => Math.hypot(...p)));
+    S = S.map(p => p.map(c => c / rmax));
+    // normales tournées vers l'extérieur
+    const normales = faces.map(f => {
+      const c = [0, 1, 2].map(a => f.reduce((s, m) => s + S[m][a], 0) / f.length);
+      let nn = norme(vect(sous(S[f[1]], S[f[0]]), sous(S[f[2]], S[f[0]])));
+      if (scal(nn, c) < 0) nn = nn.map(v => -v);
+      return { n: nn, c };
+    });
+    return { S, faces, normales, numerotees: numerotees === null ? faces.length : numerotees };
+  }
+
+  const D3 = { cv: $("de3d"), W: 300, H: 150, n: 0, solide: null };
+  D3.ctx = D3.cv.getContext("2d");
+  (function () {
+    const r = ratio();
+    D3.cv.width = D3.W * r; D3.cv.height = D3.H * r;
+    D3.cv.style.width = D3.W + "px"; D3.cv.style.height = D3.H + "px";
+    D3.ctx.setTransform(r, 0, 0, r, 0, 0);
+  })();
+  function majDe3D(n) {
+    if (D3.n === n) return;
+    D3.n = n;
+    D3.solide = solide(n);
+    $("nomDe").textContent = nomDe(n);
+  }
+
+  const LUMIERE = norme([-0.45, 0.6, 0.65]);
+  function dessinerDe3D(now) {
+    const { ctx, W, H, solide: so } = D3;
+    if (!so) return;
+    ctx.clearRect(0, 0, W, H);
+    const ay = now * 0.0007, ax = 0.45 + Math.sin(now * 0.0004) * 0.25;
+    const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
+    const tourne = p => {
+      const x1 = p[0] * cy + p[2] * sy, z1 = -p[0] * sy + p[2] * cy;
+      return [x1, p[1] * cx - z1 * sx, p[1] * sx + z1 * cx];
+    };
+    const ech = H * 0.42, ox = W / 2, oy = H / 2;
+    const proj = p => { const f = 3.2 / (3.2 - p[2]); return [ox + p[0] * ech * f, oy - p[1] * ech * f]; };
+    const P = so.S.map(p => proj(tourne(p)));
+    const visibles = [];
+    so.faces.forEach((f, i) => {
+      const n = tourne(so.normales[i].n), c = tourne(so.normales[i].c);
+      const vue = norme([-c[0], -c[1], 3.2 - c[2]]);
+      if (scal(n, vue) > 0.0001) visibles.push({ f, i, n, c, z: c[2] });
+    });
+    visibles.sort((a, b) => a.z - b.z);
+    ctx.lineJoin = "round";
+    for (const v of visibles) {
+      const lum = 0.38 + 0.62 * Math.max(0, scal(v.n, LUMIERE));
+      ctx.beginPath();
+      v.f.forEach((m, k) => (k ? ctx.lineTo(P[m][0], P[m][1]) : ctx.moveTo(P[m][0], P[m][1])));
+      ctx.closePath();
+      ctx.fillStyle = `rgb(${Math.round(245 * lum)},${Math.round(236 * lum)},${Math.round(214 * lum)})`;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(60,45,20,.55)";
+      ctx.lineWidth = so.faces.length > 60 ? 0.5 : 1;
+      ctx.stroke();
+      // numéro de la face
+      if (v.i < so.numerotees) {
+        const fac = scal(v.n, [0, 0, 1]);
+        let aire = 0;
+        for (let k = 0; k < v.f.length; k++) {
+          const a = P[v.f[k]], b = P[v.f[(k + 1) % v.f.length]];
+          aire += a[0] * b[1] - b[0] * a[1];
+        }
+        aire = Math.abs(aire) / 2;
+        const txt = String(v.i + 1);
+        const fs = Math.min(Math.sqrt(aire) * 0.55, (Math.sqrt(aire) * 1.1) / txt.length);
+        if (fac > 0.45 && fs >= 8) {
+          const q = proj(v.c);
+          ctx.fillStyle = `rgba(27,32,48,${Math.min(1, (fac - 0.45) * 4)})`;
+          ctx.font = `700 ${fs}px system-ui, sans-serif`;
+          ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.fillText(txt, q[0], q[1]);
+        }
+      }
+    }
   }
 
   // ---------- Tambour (la boule) ----------
@@ -366,7 +597,7 @@
         rot = d.rotR + T.theta * d.k * 1.7 + d.p;
         if (changerLabel && Math.random() < 0.15) d.label = 1 + Math.floor(Math.random() * F);
       }
-      dessinerDe(ctx, x - s / 2, y - s / 2, s, d.label, "normal", rot);
+      dessinerDe(ctx, x - s / 2, y - s / 2, s, d.label, "normal", rot, formeDe(F));
     }
     ctx.restore();
 
@@ -420,6 +651,7 @@
     const cols = Math.max(1, Math.min(n, Math.floor(W / s)));
     const rows = Math.ceil(n / cols);
     G.s = s; G.cols = cols; G.rows = rows;
+    G.forme = formeDe(fTirage);
     G.total = rows * s;
     G.espace = Math.min(G.total, HAUT_MAX);
     espaceur.style.width = cols * s + "px";
@@ -459,7 +691,7 @@
         const i = row * G.cols + c;
         if (i >= valeurs.length) break;
         const x = c * s;
-        if (i < nbReveles) dessinerDe(ctx, x, y, s, valeurs[i], modeDe(i), 0);
+        if (i < nbReveles) dessinerDe(ctx, x, y, s, valeurs[i], modeDe(i), 0, G.forme);
         else {
           ctx.fillStyle = "rgba(255,255,255,0.04)";
           ctx.beginPath(); ctx.roundRect(x + g, y + g, s - 2 * g, s - 2 * g, Math.max(1.5, s * 0.15)); ctx.fill();
@@ -573,6 +805,7 @@
     $("nbDes").value = n; $("nbFaces").value = f;
     const change = n !== N || f !== F;
     N = n; F = f;
+    majDe3D(F);
     return change;
   }
 
@@ -681,7 +914,7 @@
       const taille = T.taille + (s - T.taille) * e;
       ctx.globalAlpha = Math.max(0, alpha);
       dessinerDe(ctx, x - taille / 2, y - taille / 2, taille, avecTexte ? valeurs[i] : null,
-        modeDe(i), (1 - e) * 6.28 * (i % 2 ? 1 : -1));
+        modeDe(i), (1 - e) * 6.28 * (i % 2 ? 1 : -1), G.forme);
     }
     ctx.globalAlpha = 1;
 
@@ -690,12 +923,17 @@
 
   function boucle(now) {
     dessinerTambour(now);
+    dessinerDe3D(now);
     if (anim) majAnimation(now);
     requestAnimationFrame(boucle);
   }
 
   // ---------- Événements ----------
   $("btnTirer").addEventListener("click", tirer);
+  $("nbFaces").addEventListener("input", () => {
+    const f = Math.round(Number($("nbFaces").value));
+    if (Number.isFinite(f) && f >= 2 && f <= FACES_MAX) majDe3D(f);
+  });
   ["nbDes", "nbFaces"].forEach(id => {
     $(id).addEventListener("change", () => { if (!anim && !calcul && lireReglages()) { T.vide = false; preparerTambour(); } });
     $(id).addEventListener("keydown", e => { if (e.key === "Enter") tirer(); });
