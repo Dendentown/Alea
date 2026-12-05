@@ -67,10 +67,6 @@
   #btnTirer:disabled { filter: grayscale(.7) brightness(.7); cursor: wait; }
   .case { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--doux); }
   .resultats { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-  .stats { display: flex; flex-wrap: wrap; gap: 10px; }
-  .stat { background: #0d1020; border: 1px solid var(--bord); border-radius: 10px; padding: 8px 12px; min-width: 110px; }
-  .stat b { display: block; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
-  .stat span { font-size: .8rem; color: var(--doux); }
   .recherche { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .recherche input { width: 110px; }
   .recherche button {
@@ -116,7 +112,7 @@
     <canvas id="tambour" width="300" height="330"></canvas>
     <div id="statut">Prêt</div>
     <button id="btnTirer">TIRER !</button>
-    <label class="case"><input type="checkbox" id="sansAnim"> Tirage instantané (sans animation)</label>
+    <label class="case"><input type="checkbox" id="sansAnim"> Tirage instantané</label>
   </section>
 
   <section class="resultats">
@@ -133,8 +129,7 @@
 
     <div class="panneau">
       <h2>Les dés tirés</h2>
-      <div class="stats" id="stats"></div>
-      <div id="zoneGrille" style="margin-top:12px">
+      <div id="zoneGrille">
         <div id="vide">Lance un tirage pour voir les dés sortir de la boule.</div>
         <div id="espaceur"><canvas id="grille" width="0" height="0"></canvas></div>
       </div>
@@ -480,30 +475,6 @@
     requestAnimationFrame(() => { defilAttente = false; dessinerGrille(); });
   });
 
-  // ---------- Statistiques ----------
-  function afficherStats() {
-    const el = $("stats");
-    if (!valeurs) { el.innerHTML = ""; return; }
-    let somme = 0;
-    for (let i = 0; i < valeurs.length; i++) somme += valeurs[i];
-    const mini = tri[0], maxi = tri[tri.length - 1];
-    let modeV = tri[0], modeC = 0;
-    for (let i = 0; i < tri.length;) {
-      let j = i; while (j < tri.length && tri[j] === tri[i]) j++;
-      if (j - i > modeC) { modeC = j - i; modeV = tri[i]; }
-      i = j;
-    }
-    const moy = somme / valeurs.length;
-    const theo = (fTirage + 1) / 2;
-    const fmt = x => x.toLocaleString("fr-FR", { maximumFractionDigits: 3 });
-    el.innerHTML = `
-      <div class="stat"><b>${fr(valeurs.length)}</b><span>dés à ${fr(fTirage)} faces</span></div>
-      <div class="stat"><b>${fr(somme)}</b><span>somme</span></div>
-      <div class="stat"><b>${fmt(moy)}</b><span>moyenne (théorique ${fmt(theo)})</span></div>
-      <div class="stat"><b>${fr(mini)} → ${fr(maxi)}</b><span>plus petit → plus grand</span></div>
-      <div class="stat"><b>${fr(modeV)}</b><span>valeur la plus fréquente (${fr(modeC)} fois)</span></div>`;
-  }
-
   function afficherReponse() {
     const el = $("reponse");
     if (surbrillance === null) { el.innerHTML = ""; return; }
@@ -633,7 +604,7 @@
       nbReveles = N;
       T.vide = true;
       verrouiller(false);
-      dessinerGrille(); afficherStats(); afficherReponse();
+      dessinerGrille(); afficherReponse();
       $("statut").textContent = `${fr(N)} dé${N > 1 ? "s" : ""} tiré${N > 1 ? "s" : ""}`;
       return;
     }
@@ -643,7 +614,6 @@
     const pasVol = Math.max(1, Math.ceil((N * vol) / D / 450));
     anim = { t0: performance.now(), melange: 1500, D, vol, pasVol, N, sortis: 0, poses: 0 };
     dessinerGrille();
-    $("stats").innerHTML = "";
     afficherReponse();
     $("statut").textContent = "La boule tourne…";
   }
@@ -653,7 +623,7 @@
     T.vide = true;
     V.ctx.clearRect(0, 0, innerWidth, innerHeight);
     verrouiller(false);
-    afficherStats(); afficherReponse();
+    afficherReponse();
     $("statut").textContent = `${fr(N)} dé${N > 1 ? "s" : ""} sorti${N > 1 ? "s" : ""} !`;
   }
 

@@ -9,8 +9,7 @@ Logiciel de tirage aléatoire façon loto : une boule contenant les dés tourne,
 - **Animation** : la boule tourne, puis les dés sortent par la goulotte et viennent se poser dans la grille.
 - **Combien de fois est sorti un nombre ?** : on saisit un nombre et les dés correspondants **s'allument en rouge**, avec le nombre de fois où il est sorti.
 - Un clic sur un dé allume tous les dés de cette valeur.
-- **Statistiques** : somme, moyenne (et moyenne théorique), plus petite et plus grande valeur, valeur la plus fréquente.
-- Option **tirage instantané** (sans animation) pour enchaîner les simulations.
+- Option **tirage instantané** pour enchaîner les tirages sans attendre l'animation.
 
 Le hasard utilise `crypto.getRandomValues` avec un tirage par rejet, ce qui garantit que chaque face a exactement la même probabilité.
 
