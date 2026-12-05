@@ -73,7 +73,7 @@
     padding: 9px 14px; border-radius: 8px; border: 1px solid var(--bord); cursor: pointer;
     background: var(--rouge); color: #fff; font-weight: 700;
   }
-  .recherche button.secondaire { background: #222845; font-weight: 500; }
+  .recherche button.allume { box-shadow: 0 0 14px 3px rgba(255, 42, 58, .75); background: #ff4552; }
   #reponse { margin-top: 10px; font-size: 1.05rem; min-height: 1.4em; }
   #reponse .grand { color: #ff6b75; font-size: 1.4rem; font-weight: 800; }
   #zoneGrille {
@@ -122,7 +122,6 @@
         <span>le nombre</span>
         <input type="number" id="nbCherche" min="1" value="6">
         <button id="btnChercher">Allumer en rouge</button>
-        <button id="btnEffacer" class="secondaire">Effacer</button>
       </div>
       <div id="reponse"></div>
     </div>
@@ -488,30 +487,44 @@
   }
 
   // ---------- Surbrillance ----------
+  function majBouton() {
+    const btn = $("btnChercher");
+    btn.textContent = surbrillance === null ? "Allumer en rouge" : "Éteindre";
+    btn.classList.toggle("allume", surbrillance !== null);
+  }
   function allumer(a, b = a) {
     surbrillance = { a, b };
     $("nbCherche").value = a;
+    majBouton();
     dessinerGrille();
     afficherReponse();
   }
   function eteindre() {
     surbrillance = null;
+    majBouton();
     dessinerGrille();
     afficherReponse();
   }
 
-  $("btnChercher").addEventListener("click", () => {
+  // allume le nombre saisi (renvoie false si le nombre n'est pas valable)
+  function allumerSaisie() {
     const fMax = valeurs ? fTirage : F;
     const v = Math.round(Number($("nbCherche").value));
     if (!Number.isFinite(v) || v < 1 || v > fMax) {
       $("reponse").textContent = `Choisis un nombre entre 1 et ${fr(fMax)}.`;
-      return;
+      return false;
     }
-    if (!valeurs) { surbrillance = { a: v, b: v }; afficherReponse(); return; }
     allumer(v);
+    return true;
+  }
+
+  // le bouton rouge allume puis éteint les dés
+  $("btnChercher").addEventListener("click", () => {
+    if (surbrillance !== null) eteindre(); else allumerSaisie();
   });
-  $("nbCherche").addEventListener("keydown", e => { if (e.key === "Enter") $("btnChercher").click(); });
-  $("btnEffacer").addEventListener("click", eteindre);
+  // Entrée : allume le nombre saisi (ou passe directement au nouveau nombre si c'est déjà allumé)
+  $("nbCherche").addEventListener("keydown", e => { if (e.key === "Enter") allumerSaisie(); });
+  $("nbCherche").addEventListener("change", () => { if (surbrillance !== null) allumerSaisie(); });
 
   // ---------- Bulle + clic sur la grille ----------
   const bulle = $("bulle");
@@ -594,7 +607,7 @@
     preparerTambour();
     T.vide = false;
     fTirage = F;
-    if (surbrillance !== null && surbrillance.a > F) surbrillance = null;
+    if (surbrillance !== null && surbrillance.a > F) { surbrillance = null; majBouton(); }
     nbReveles = 0;
     $("vide").style.display = "none";
     zone.scrollTop = 0;
